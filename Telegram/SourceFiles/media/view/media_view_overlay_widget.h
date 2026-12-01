@@ -439,10 +439,12 @@ private:
 
 	void displayPhoto(
 		not_null<PhotoData*> photo,
-		anim::activation activation = anim::activation::normal);
+		anim::activation activation = anim::activation::normal,
+		bool screenshotProtected = false);
 	void displayDocument(
 		DocumentData *document,
 		anim::activation activation = anim::activation::normal,
+		bool screenshotProtected = false,
 		const Data::CloudTheme &cloud = Data::CloudTheme(),
 		const StartStreaming &startStreaming = StartStreaming());
 	void displayVideoStream(
@@ -465,7 +467,9 @@ private:
 	void seekRelativeTime(crl::time time);
 	void restartAtProgress(float64 progress);
 	void restartAtSeekPosition(crl::time position);
+	void startStreamingAt(crl::time position);
 	void flushPendingFrameStep();
+	[[nodiscard]] bool streamedDocumentLoadFailed() const;
 
 	void refreshClipControllerGeometry();
 	void refreshCaptionGeometry();
@@ -633,7 +637,7 @@ private:
 
 	Window::SessionController *findWindow(bool switchTo = true) const;
 
-	void refreshScreenshotProtection();
+	void refreshScreenshotProtection(bool carry);
 	[[nodiscard]] bool contentNeedsScreenshotProtection() const;
 
 	bool _opengl = false;

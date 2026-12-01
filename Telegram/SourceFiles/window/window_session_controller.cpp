@@ -3701,7 +3701,7 @@ void SessionController::openDocument(
 			? saved
 			: timestamp
 			? (timestamp * crl::time(1000))
-			: crl::time();
+			: std::optional<crl::time>();
 		_window->openInMediaView(OpenRequest(
 			this,
 			document,

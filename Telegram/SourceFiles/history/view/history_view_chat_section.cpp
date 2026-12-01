@@ -1055,9 +1055,7 @@ ChatWidget::ChatWidget(
 					if (keyboardSourceId() == update.item->fullId()) {
 						updateBotKeyboard(update.item->history(), true);
 					} else if (_repliesLastSlice) {
-						maybeUpdateLastKeyboardFromSlice(
-							*_repliesLastSlice,
-							true);
+						maybeUpdateLastKeyboardFromSlice(*_repliesLastSlice);
 					} else {
 						updateBotKeyboard(update.item->history(), true);
 					}
@@ -3924,13 +3922,16 @@ bool ChatWidget::unreadMessagesBelowBottom() const {
 	if (mode() != Mode::History) {
 		return false;
 	}
-	const auto unread = [](History *history) {
+	const auto unreadBelow = [&](History *history) {
 		return history
 			&& history->unreadCount() > 0
-			&& history->trackUnreadMessages();
+			&& history->trackUnreadMessages()
+			&& history->inboxReadTillKnown()
+			&& _inner->unreadBelowVisibleBottom(
+				history,
+				history->inboxReadTillId());
 	};
-	return (unread(_history) || unread(_history->migrateFrom()))
-		&& _inner->unreadBarBelowVisibleBottom();
+	return unreadBelow(_history) || unreadBelow(_history->migrateFrom());
 }
 
 bool ChatWidget::cornerButtonsUnreadMayBeShown() {
@@ -4142,8 +4143,13 @@ bool ChatWidget::showInternal(
 				&& !logMemento->highlightId()
 				&& !logMemento->sendBotStart()
 				&& !logMemento->maybeSendBotStart()) {
-				if (!_history->trackUnreadMessages()
-					|| _inner->insideJumpToEndInsteadOfToUnread()) {
+				const auto list = logMemento->list();
+				const auto toEnd = (list->aroundPosition()
+					== Data::MaxMessagePosition);
+				if (toEnd
+					|| !_history->trackUnreadMessages()
+					|| session().supportMode()) {
+					_inner->clearUnreadBar();
 					showAtEnd();
 				} else {
 					showAtPosition(Data::UnreadMessagePosition);
@@ -4679,13 +4685,16 @@ void ChatWidget::updateControlsGeometry() {
 
 	const auto scrollHeight = bottom - top;
 	const auto scrollSize = QSize(innerWidth, scrollHeight);
+	// A resize may show a top bar and nest a relayout that must win.
+	_composeControls->move(0, composeTop);
+	_composeControlsTop = composeTop;
+	_scroll->move(tabsLeftSkip, top);
 	if (_scroll->size() != scrollSize) {
 		_skipScrollEvent = true;
 		_scroll->resize(scrollSize);
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
-	_scroll->move(tabsLeftSkip, top);
 	if (!_scroll->isHidden()) {
 		if (wasAtBottom) {
 			_scroll->scrollToY(_scroll->scrollTopMax());
@@ -4702,12 +4711,10 @@ void ChatWidget::updateControlsGeometry() {
 		}
 		updateInnerVisibleArea();
 	}
-	_composeControls->move(0, composeTop);
 	_composeControls->setAutocompleteBoundingRect(_scroll->geometry());
 	if (_supportAutocomplete) {
 		_supportAutocomplete->setBoundings(_scroll->geometry());
 	}
-	_composeControlsTop = composeTop;
 
 	if (!animatingShow()) {
 		updateSubsectionTabsGeometry();
@@ -5198,8 +5205,7 @@ rpl::producer<Data::MessagesSlice> ChatWidget::sublistSource(
 }
 
 void ChatWidget::maybeUpdateLastKeyboardFromSlice(
-		const Data::MessagesSlice &slice,
-		bool force) {
+		const Data::MessagesSlice &slice) {
 	if (mode() == Mode::Sublist) {
 		return;
 	}
@@ -5209,7 +5215,8 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	const auto inited = (mode() == Mode::History)
 		? _history->lastKeyboardInited
 		: _repliesKeyboardInited;
-	if (inited && !force) {
+	if (inited && mode() == Mode::History) {
+		// History follows new and deleted keyboard messages itself.
 		return;
 	}
 	const auto currentId = keyboardSourceId();
@@ -5254,7 +5261,13 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	if (currentId || !inited) {
 		if (mode() == Mode::History) {
 			_history->clearLastKeyboard();
-		} else {
+			return;
+		}
+		// Keep a keyboard of a message above the loaded slice.
+		const auto aboveSlice = inited
+			&& !slice.ids.empty()
+			&& (currentId < slice.ids.front());
+		if (!aboveSlice) {
 			clearRepliesKeyboardState();
 			updateBotKeyboard();
 		}
@@ -5442,25 +5455,33 @@ void ChatWidget::listMarkReadTill(not_null<HistoryItem*> item) {
 void ChatWidget::listItemsAddedToEnd(
 		const std::vector<not_null<Element*>> &items,
 		int addedCount) {
-	if (!_inner->markingMessagesRead()) {
-		return;
-	}
 	const auto count = std::min(addedCount, int(items.size()));
 	if (!count) {
 		return;
 	}
+	auto unreadAdded = false;
 	auto readTill = (HistoryItem*)nullptr;
 	for (auto i = end(items) - count; i != end(items); ++i) {
 		const auto view = *i;
 		const auto item = view->data();
 		if (item->isRegular()
 			&& !item->out()
-			&& item->showNotification()
 			&& listElementShownUnread(view)) {
-			readTill = item;
+			unreadAdded = true;
+			if (item->showNotification()) {
+				readTill = item;
+			}
 		}
 	}
-	if (!readTill) {
+	if (!unreadAdded) {
+		return;
+	}
+	_inner->clearUnreadBar();
+	if (!_inner->markingMessagesRead()) {
+		// The unread count grows only after this slice update.
+		crl::on_main(this, [=] { _inner->checkUnreadBarCreation(); });
+		return;
+	} else if (!readTill) {
 		return;
 	}
 	if (readTill->isUnreadMention() && !readTill->isUnreadMedia()) {
@@ -5470,7 +5491,6 @@ void ChatWidget::listItemsAddedToEnd(
 		readTill->markClientSideAsRead();
 		listMarkReadTill(readTill);
 	} else {
-		_inner->clearUnreadBar();
 		session().data().histories().readInboxOnNewMessage(readTill);
 	}
 }
@@ -5531,9 +5551,7 @@ MessagesBarData ChatWidget::listMessagesBar(
 	auto readBoundaryLoaded = _inner->loadedAtTop();
 	for (auto i = 0, count = int(elements.size()); i != count; ++i) {
 		const auto item = elements[i]->data();
-		if (!item->isRegular()
-			|| (_replies && !item->replyToId())
-			|| (_sublist && !item->sublistPeerId())) {
+		if (!item->isRegular()) {
 			continue;
 		}
 		const auto inHistory = (item->history() == _history);
@@ -5541,6 +5559,15 @@ MessagesBarData ChatWidget::listMessagesBar(
 			|| (_sublist && item->id > sublistTill)
 			|| (migratedUnread && (inHistory || item->id > migratedTill))
 			|| (historyUnread && inHistory && item->id > historyTill);
+		if (!unread
+			|| ((item->history() == boundaryHistory)
+				&& boundaryIds.contains(item->id))) {
+			readBoundaryLoaded = true;
+		}
+		if ((_replies && !item->replyToId())
+			|| (_sublist && !item->sublistPeerId())) {
+			continue;
+		}
 		if (unread
 			&& (_replies || _sublist)
 			&& (markLastAsRead
@@ -5557,12 +5584,8 @@ MessagesBarData ChatWidget::listMessagesBar(
 			} else {
 				_sublist->readTill(item);
 			}
-			continue;
-		}
-		if (!unread
-			|| ((item->history() == boundaryHistory)
-				&& boundaryIds.contains(item->id))) {
 			readBoundaryLoaded = true;
+			continue;
 		}
 		if (!unread || item->out()) {
 			continue;
@@ -5574,7 +5597,7 @@ MessagesBarData ChatWidget::listMessagesBar(
 			listMarkReadTill(item);
 			continue;
 		}
-		if (!readBoundaryLoaded && !_replies && !_sublist) {
+		if (!readBoundaryLoaded) {
 			return {};
 		}
 		return {

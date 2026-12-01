@@ -267,8 +267,8 @@ class CallLayoutFix(unittest.TestCase):
             b"\t\t\t\t->showToast(\r\n"
             b"\t\t\t\t\ttr::lng_edit_media_invalid_file(\r\n"
             b"\t\t\t\t\t\ttr::now));\r\n}\r\n")
-        expected = (b"void show() {\r\n\t\t\tcontroller->showToast(\r\n"
-            b"\t\t\t\ttr::lng_edit_media_invalid_file(tr::now));\r\n}\r\n")
+        expected = (b"void show() {\r\n\t\t\tcontroller->showToast("
+            b"tr::lng_edit_media_invalid_file(tr::now));\r\n}\r\n")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "toast.cpp"
             path.write_bytes(original)
@@ -276,7 +276,7 @@ class CallLayoutFix(unittest.TestCase):
             self.assertEqual(self.fix(path), expected)
 
     def test_fix_does_not_create_a_dangling_closer_for_a_long_argument(self):
-        indent = b"\t" * 6
+        indent = b"\t" * 13
         original = (b"void draw() {\n\tconst auto over = allowed()\n"
             + indent + b"? _inMediaEditOver\n"
             + indent + b"\t.value(_inMediaEdit\n"
@@ -359,6 +359,121 @@ class StagedHook(unittest.TestCase):
         self.repo.put(files)
         return self.repo.staged()
 
+    def test_short_single_argument_call_fits_with_prefix_and_suffix(self):
+        call = "tr::lng_settings_interface_style_modern("
+        source = f"void setup() {{\n\t\t\tuse({call}\n\t\t\t\ttr::now));\n}}\n"
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 1, why)
+        self.assertIn("a.cpp:2: Keep the call on one line when it fits.", why)
+
+        for valid in (
+            source.replace("\n\t\t\t\ttr::now", "tr::now"),
+            source.replace("use(", "useSomethingWithLongName(", 1),
+            source.replace(call, call + "\n\t\t\t\t// the current style"),
+        ):
+            code, why = self.stage({"a.cpp": valid})
+            self.assertEqual(code, 0, why)
+
+        self.repo.commit({"a.cpp": source})
+        code, why = self.stage({"a.cpp": source + "void next() {}\n"})
+        self.assertEqual(code, 0, why)
+
+    def test_single_multiline_designated_initializer_braces(self):
+        packed = "Widget make() {\n\treturn { .widget = makeWidget(\n\t\t1,\n\t\t2) };\n}\n"
+        self.repo.commit({"a.cpp": packed})
+        code, why = self.stage({"a.cpp": packed.replace("1,", "3,")})
+        self.assertEqual(code, 1, why)
+        message = "Separate the braces from the multiline designated initializer entry."
+        for line in (2, 4):
+            self.assertIn(f"a.cpp:{line}: {message}", why)
+        expanded = ("Widget make() {\n"
+            "\treturn {\n"
+            "\t\t.widget = makeWidget(\n"
+            "\t\t\t3,\n"
+            "\t\t\t2),\n"
+            "\t};\n"
+            "}\n")
+        inline = "Widget other() {\n\treturn { .widget = makeWidget(3, 2) };\n}\n"
+        code, why = self.stage({"a.cpp": expanded + inline})
+        self.assertEqual(code, 0, why)
+
+    def test_convert_scale_integer_literals(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.repo.commit({path: "auto existing = style::ConvertScale(2);\n"})
+        valid = ('auto existing = style::ConvertScale(2);\n'
+            'auto real = style::ConvertScale(8.);\n'
+            'auto dynamic = style::ConvertScale(size);\n'
+            'auto text = "style::ConvertScale(8)";\n'
+            '// style::ConvertScale(8);\n'
+            'auto hexFloat = style::ConvertScale(0x1p2);\n')
+        code, why = self.stage({path: valid})
+        self.assertEqual(code, 0, why)
+        invalid = ('auto decimal = style::ConvertScale(8);\n'
+            'auto hex = ::style :: ConvertScale(0xFFu);\n'
+            'auto negative = ConvertScale((-8), scale);\n')
+        code, why = self.stage({path: valid + invalid})
+        self.assertEqual(code, 1, why)
+        for line in (7, 8, 9):
+            self.assertIn(f"{path}:{line}: ConvertScale()", why)
+        self.assertIn(".style", why)
+        self.assertIn("st::sharePreviewInset", why)
+
+    def test_drop_shadow_effect(self):
+        path = "Telegram/SourceFiles/platform/linux/panel.cpp"
+        source = ("#include <QtWidgets/QGraphicsDropShadowEffect>\n"
+            "using Effect = QGraphicsDropShadowEffect;\n")
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 1, why)
+        for line in (1, 2):
+            self.assertIn(f"{path}:{line}: QGraphicsDropShadowEffect", why)
+        self.assertIn("Ui::BoxShadow", why)
+        code, why = self.stage({path: 'auto text = "QGraphicsDropShadowEffect";\n'})
+        self.assertEqual(code, 0, why)
+
+    def test_native_tooltip_calls(self):
+        path = "Telegram/SourceFiles/ui/panel.cpp"
+        source = ("void setup() {\n\tsetToolTip(text);\n\tbutton->setToolTip(text);\n"
+            "\tbutton.setToolTip(text);\n\tQWidget::setToolTip(text);\n}\n")
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 1, why)
+        for line in (2, 3, 4, 5):
+            self.assertIn(f"{path}:{line}: Telegram Desktop forbids native Qt", why)
+        self.assertIn("Ui::InstallTooltip(widget, callback)", why)
+        self.assertIn("Ui::Tooltip", why)
+        self.assertIn('"ui/widgets/tooltip.h"', why)
+
+        self.repo.commit({path: source})
+        code, why = self.stage({
+            path: source + 'auto sample = "button->setToolTip(text)";\n'
+                + "void show() {\n\tUi::InstallTooltip(button, callback);\n}\n",
+            "Telegram/SourceFiles/platform/linux/tray.cpp": source,
+            "Telegram/SourceFiles/ui/panel_linux.cpp": source,
+            "Telegram/SourceFiles/ui/webview_linux_shell.h": source,
+        })
+        self.assertEqual(code, 0, why)
+
+    def test_manual_painter_quality(self):
+        base = ("void paint(QPainter &p) {\n"
+            "\tp.setRenderHints(\n\t\tQPainter::Antialiasing);\n}\n")
+        self.repo.commit({"a.cpp": base})
+        for flags in ("QPainter::Antialiasing | QPainter::SmoothPixmapTransform",
+                "(QPainter::SmoothPixmapTransform | QPainter::Antialiasing)\n"
+                "\t\t\t| QPainter::TextAntialiasing, true"):
+            code, why = self.stage({"a.cpp": base.replace("QPainter::Antialiasing", flags)})
+            self.assertEqual(code, 1, why)
+            self.assertIn("a.cpp:2: Replace the manual high-quality", why)
+            self.assertIn("auto hq = PainterHighQualityEnabler(p);", why)
+
+        for statement in ("auto hq = PainterHighQualityEnabler(p);",
+                "p.setRenderHints(QPainter::Antialiasing);",
+                "p.setRenderHints(p.renderHints());",
+                "p.setRenderHints(\n\t\tQPainter::SmoothPixmapTransform\n"
+                "\t\t\t| QPainter::Antialiasing,\n\t\tfalse);",
+                "p.setRenderHints(QPainter::SmoothPixmapTransform\n"
+                "\t\t| QPainter::Antialiasing | QPainter::LosslessImageRendering);"):
+            code, why = self.stage({"a.cpp": "void paint() {\n\t" + statement + "\n}\n"})
+            self.assertEqual(code, 0, why)
+
     def test_short_lambda_parameter_stays_with_capture(self):
         code, why = self.stage({"a.cpp": "void setup() {\n"
             "\tbind(\n\t\tbutton,\n\t\t[=](\n"
@@ -386,7 +501,7 @@ class StagedHook(unittest.TestCase):
     def test_lambda_parameter_keeps_long_and_commented_signatures(self):
         code, why = self.stage({"a.cpp": "void setup() {\n"
             "\tauto longName = [=](\n"
-            "\t\tVeryLongNamespace::VeryLongMenuClassName parameter) {\n"
+            "\t\tVeryLongNamespace::VeryLongMenuControllerClassName parameter) {\n"
             "\t\tuse(parameter);\n\t};\n"
             "\tauto explained = [=]( // theme owns this menu\n"
             "\t\tMenu *menu) {\n\t\tuse(menu);\n\t};\n"
@@ -466,7 +581,7 @@ class StagedHook(unittest.TestCase):
             "\tcontroller // use the parent controller\n"
             "\t\t->showToast(text());\n"
             "\tcontroller\n"
-            "\t\t->ShowLongNamedMenuActionThatDoesNotFitAfterItsReceiverNameXX(\n"
+            "\t\t->ShowLongNamedMenuActionThatDoesNotFitAfterItsReceiverNameExtraLong(\n"
             "\t\t\ttext());\n}\n"})
         self.assertEqual(code, 0, why)
 
@@ -568,12 +683,12 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 0, why)
 
     def test_line_width_counts_tab_stops_and_allows_78_columns(self):
-        line = "\t" + "x" * 69
+        line = "\t" + "x" * 73
         code, why = self.stage({"a.cpp": line + ";\n"})
         self.assertEqual(code, 0, why)
         code, why = self.stage({"a.cpp": line + "x;\n"})
         self.assertEqual(code, 1)
-        self.assertIn("a.cpp:1: 79 columns (limit 78, tab width 8)", why)
+        self.assertIn("a.cpp:1: 79 columns (limit 78, tab width 4)", why)
 
     def test_only_staged_changes_count(self):
         long_line = "x" * 79 + "\n"
@@ -607,6 +722,88 @@ class StagedHook(unittest.TestCase):
             "\t\t{\n\t\t\tx,\n\t\t\ty,\n\t\t}, radius);\n}\n"})
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:6: Put each argument of the multiline call", why)
+
+    def test_multiline_qstring_arg_chain(self):
+        from cpp_layout import format_qstring_arg_chains, layout_errors
+        broken = (b'void f() {\n\tLOG(("A %1 "\n\t\t"B %2").arg(a).arg('
+            b'\n\t\t\tb));\n}\n')
+        fixed = (b'void f() {\n\tLOG(("A %1 "\n\t\t"B %2")'
+            b'\n\t\t.arg(a)\n\t\t.arg(b));\n}\n')
+        self.assertIn((2, "Align multiline QString .arg links, one per line."),
+            list(layout_errors(broken, [3])))
+        self.assertEqual(format_qstring_arg_chains(broken), fixed)
+        self.assertEqual(format_qstring_arg_chains(fixed), fixed)
+        self.assertEqual(list(layout_errors(fixed, [3, 4, 5])), [])
+        inline = b'void f() { log(QString("A %1 %2").arg(a).arg(b)); }\n'
+        self.assertEqual(format_qstring_arg_chains(inline), inline)
+
+    def test_multiline_braced_argument_indents_members_and_closer(self):
+        source = ("void send() {\n"
+            "\tenqueueAndSend(\n"
+            "\t\t{\n"
+            "\t\t.seq = seq,\n"
+            "\t\t.wrapper = std::move(wrapper),\n"
+            "\t},\n"
+            "\t\t&record);\n"
+            "}\n")
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 1, why)
+        for line in (4, 5, 6):
+            self.assertIn(f"a.cpp:{line}: Indent the multiline braced argument",
+                          why)
+        source = source.replace("\t\t.", "\t\t\t.").replace("\t},", "\t\t},")
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 0, why)
+
+    def test_braced_argument_formatter_preserves_nested_layout(self):
+        from cpp_layout import format_braced_argument_indentation
+        broken = ("void send() {\n"
+            "\tenqueue(\n"
+            "\t\tPacket{\n"
+            "\t\t.value = make(\n"
+            "\t\t\tkey,\n"
+            "\t\t\tvalue),\n"
+            "\t},\n"
+            "\t\tdone);\n"
+            "}\n").encode()
+        expected = ("void send() {\n"
+            "\tenqueue(\n"
+            "\t\tPacket{\n"
+            "\t\t\t.value = make(\n"
+            "\t\t\t\tkey,\n"
+            "\t\t\t\tvalue),\n"
+            "\t\t},\n"
+            "\t\tdone);\n"
+            "}\n").encode()
+        lines = range(1, 10)
+        self.assertEqual(format_braced_argument_indentation(broken, lines),
+                         expected)
+        self.assertEqual(format_braced_argument_indentation(expected, lines),
+                         expected)
+        self.assertEqual(format_braced_argument_indentation(broken, [8]),
+                         broken)
+        path = Path(self.repo.path) / "indent.cpp"
+        path.write_bytes(broken)
+        subprocess.run([sys.executable, CPP_LAYOUT, "--fix", str(path)],
+                       check=True)
+        self.assertEqual(path.read_bytes(), expected)
+
+    def test_nested_field_of_braced_argument_keeps_its_own_indent(self):
+        source = ("void send() {\n"
+            "\tenqueue(\n"
+            "\t\t{\n"
+            "\t\t\t.packet =\n"
+            "\t\t\t\tPacket{\n"
+            "\t\t\t\t.id = id,\n"
+            "\t\t\t},\n"
+            "\t\t},\n"
+            "\t\tdone);\n"
+            "}\n")
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 1, why)
+        for line in (6, 7):
+            self.assertIn(f"a.cpp:{line}: Indent the multiline braced argument",
+                          why)
 
     def test_nonempty_call_rejects_a_standalone_closer(self):
         code, why = self.stage({"a.cpp": "void draw() {\n"
@@ -702,7 +899,7 @@ class StagedHook(unittest.TestCase):
 
     def test_call_layout_rejects_other_packed_final_lambdas(self):
         head = "(label, [=] {"
-        name = "f" * (79 - 8 - len(head))
+        name = "f" * (79 - 4 - len(head))
         code, why = self.stage({"a.cpp": "void setup() {\n"
             f"\t{name}{head}\n"
             "\t\trefresh();\n"
@@ -875,6 +1072,15 @@ class StagedHook(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as failure:
             self.repo.git("commit", "-m", "Overlong line")
         self.assertIn("a.cpp:1: 79 columns", failure.exception.stderr)
+        self.repo.put({"a.cpp": "auto child = new Widget(parent);\n"})
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.repo.git("commit", "-m", "Raw allocation")
+        self.assertIn("a.cpp:1: Raw new is forbidden", failure.exception.stderr)
+        self.assertIn("Ui::CreateChild<Type>(parent, args...)",
+            failure.exception.stderr)
+        self.repo.put({"a.cpp": 'auto child = Ui::CreateChild<Widget>(parent);\n'
+            'auto text = "new Widget(parent)";\n'})
+        self.repo.git("commit", "-m", "Create child")
         self.repo.put({"a.cpp": "void draw() {\n"
             "\tAppendArc(path, { x, y }, radius,\n\t\t180., 270.);\n}\n"})
         with self.assertRaises(subprocess.CalledProcessError) as failure:

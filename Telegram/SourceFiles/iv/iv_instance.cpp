@@ -333,6 +333,7 @@ public:
 
 	void showJoinedTooltip();
 	void minimize();
+	void clearBeforeDestroy();
 
 	[[nodiscard]] rpl::producer<Controller::Event> events() const {
 		return _events.events();
@@ -632,6 +633,13 @@ void Shown::minimize() {
 	}
 }
 
+void Shown::clearBeforeDestroy() {
+	if (_markdownController) {
+		_markdownController->clearBeforeDestroy();
+	}
+	_markdownMediaRuntime = nullptr;
+}
+
 TonSite::TonSite(not_null<Delegate*> delegate, QString uri)
 : _delegate(delegate)
 , _uri(uri) {
@@ -885,7 +893,7 @@ void Instance::showOpenedPage(
 			if (channel->amIn()) {
 				const auto i = _joining.find(session);
 				const auto value = not_null{ channel };
-				if (i != end(_joining) && i->second.remove(value)) {
+				if (i != end(_joining) && i->second.remove(value) && _shown) {
 					_shown->showJoinedTooltip();
 				}
 			}
@@ -1897,6 +1905,21 @@ void Instance::destroyLater(std::shared_ptr<void> object) {
 			base::take(strong->_closing);
 		}
 	});
+}
+
+void Instance::destroyLater(std::unique_ptr<Shown> shown) {
+	if (shown && Webview::InsideBlockingPopup()) {
+		shown->clearBeforeDestroy();
+	}
+	destroyLater(std::shared_ptr<void>(std::move(shown)));
+}
+
+void Instance::destroyLater(
+		std::unique_ptr<Markdown::Controller> controller) {
+	if (controller && Webview::InsideBlockingPopup()) {
+		controller->clearBeforeDestroy();
+	}
+	destroyLater(std::shared_ptr<void>(std::move(controller)));
 }
 
 bool PreferForUri(const QString &uri) {

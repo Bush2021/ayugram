@@ -536,7 +536,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout b6ab1d68dcb0ddff1f03628c110efc24db123c87
+    git checkout cb0462cbe5e54f7db94d91a5986ecd32ce65943b
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1199,9 +1199,7 @@ stage('ffmpeg', """
     git checkout e22a4510c982b048945052bd6a503475014b7ba0
 depends:patches/ffmpeg/*.patch
 win:
-    for %%i in (..\\patches\\ffmpeg\\*.patch) do (
-        git apply "%%i" || exit /b 1
-    )
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\patches\\ffmpeg\\*.patch') do (git apply "..\\patches\\ffmpeg\\%%i" || exit /b 1)
 mac:
     find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -0 git apply
 win:
@@ -1440,7 +1438,7 @@ stage('openal-soft', """
     git clone https://github.com/telegramdesktop/openal-soft.git
     cd openal-soft
 win:
-    git checkout 00cb9b649c
+    git checkout 94e96afdf4
     cmake -B build . ^
         -D LIBTYPE:STRING=STATIC ^
         -D FORCE_STATIC_VCRT=ON ^
