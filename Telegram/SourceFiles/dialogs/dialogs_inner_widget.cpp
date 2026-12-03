@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_inner_widget.h"
 
 #include "api/api_chat_filters.h"
+#include "api/api_feed_events.h"
+#include "api/api_read_metrics.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
 #include "base/qt/qt_common_adapters.h"
@@ -35,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_drafts.h"
 #include "data/data_folder.h"
+#include "data/data_groups.h"
 #include "data/data_forum.h"
 #include "data/data_forum_icons.h"
 #include "data/data_forum_topic.h"
@@ -55,6 +58,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_video_userpic.h"
 #include "dialogs/dialogs_community_requestable_list.h"
 #include "dialogs/dialogs_indexed_list.h"
+#include "dialogs/dialogs_list_views.h"
 #include "dialogs/dialogs_quick_action.h"
 #include "dialogs/dialogs_row.h"
 #include "dialogs/dialogs_search_from_controllers.h"
@@ -71,6 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "mainwindow.h"
 #include "menu/menu_mark_as_read.h"
 #include "menu/menu_sponsored.h"
 #include "settings/settings_common.h"
@@ -328,7 +333,17 @@ InnerWidget::InnerWidget(
 	+ st::defaultDialogRow.photoSize
 	+ st::defaultDialogRow.padding.left())
 , _childListShown(std::move(childListShown))
-, _freezeTimer([=] { _shownList->unfreeze(); update(); }) {
+, _freezeTimer([=] { _shownList->unfreeze(); update(); })
+, _listViews(std::make_unique<ListViews>(
+	[=] { return listViewRows(); },
+	[=](FullMsgId id, TimeId start, crl::time duration) {
+		session().api().feedEvents().add({
+			.peer = session().data().peer(id.peer),
+			.msgId = id.msg,
+			.action = Api::FeedAction::ListView,
+			.tag = { .surface = Api::EventSurface::ChatList },
+		}, start, duration);
+	})) {
 	setAttribute(Qt::WA_OpaquePaintEvent, true);
 	setAccessibleName(tr::lng_recent_chats(tr::now));
 
@@ -345,6 +360,16 @@ InnerWidget::InnerWidget(
 				sponsored->button = {};
 			}
 		}
+	}, lifetime());
+
+	session().api().readMetrics().flushRequests(
+	) | rpl::on_next([=] {
+		_listViews->setShown(false);
+	}, lifetime());
+
+	_controller->activeChatChanges(
+	) | rpl::on_next([=] {
+		refreshListViews();
 	}, lifetime());
 
 	session().downloaderTaskFinished(
@@ -569,6 +594,20 @@ InnerWidget::InnerWidget(
 		}
 	}, lifetime());
 
+	session().changes().peerUpdates(
+		UpdateFlag::SpamMark
+	) | rpl::on_next([=](const Data::PeerUpdate &update) {
+		const auto peer = update.peer;
+		if (const auto history = peer->owner().historyLoaded(peer)) {
+			_activeSubItemsRow = nullptr;
+			invalidateCachedRow(RowsCacheKey(history));
+			updateDialogRow(
+				RowDescriptor(history, FullMsgId()),
+				QRect(),
+				UpdateRowSection::Default | UpdateRowSection::Filtered);
+		}
+	}, lifetime());
+
 	session().changes().messageUpdates(
 		Data::MessageUpdate::Flag::DialogRowRefresh
 	) | rpl::on_next([=](const Data::MessageUpdate &update) {
@@ -678,6 +717,7 @@ void InnerWidget::setNarrowRatio(float64 narrowRatio) {
 	}
 	_geometryInited = true;
 	_narrowRatio = narrowRatio;
+	refreshListViews(); // Userpics only: no post shown.
 	auto changed = _shownList->updateHeights(_narrowRatio);
 	if (communityModeShown()) {
 		const auto recount = [&](CommunityRowsView &view) {
@@ -3627,6 +3667,9 @@ void InnerWidget::handleChatListEntryRefreshes() {
 			return !info || !info->collapsedInDialogs();
 		}
 	}) | rpl::on_next([=](const Event &event) {
+		if (event.moved.from != event.moved.to) {
+			_listViews->moved();
+		}
 		const auto offset = dialogsOffset();
 		const auto from = offset + event.moved.from;
 		const auto to = offset + event.moved.to;
@@ -4126,6 +4169,7 @@ void InnerWidget::refreshShownList() {
 		_shownList = list;
 		_shownList->updateHeights(_narrowRatio);
 		_activeSubItemsRow = nullptr;
+		_listViews->moved();
 	}
 }
 
@@ -4527,6 +4571,18 @@ void InnerWidget::closeMenuForRemovedRow() {
 	}
 }
 
+void InnerWidget::showEvent(QShowEvent *e) {
+	refreshListViews();
+}
+
+void InnerWidget::hideEvent(QHideEvent *e) {
+	_listViews->setShown(false);
+}
+
+void InnerWidget::checkActivation() {
+	refreshListViews();
+}
+
 void InnerWidget::parentGeometryChanged() {
 	const auto globalPosition = QCursor::pos();
 	if (rect().contains(mapFromGlobal(globalPosition))) {
@@ -4828,6 +4884,7 @@ void InnerWidget::appendToFiltered(Key key) {
 }
 
 InnerWidget::~InnerWidget() {
+	_listViews->setShown(false);
 	unfreezeShownList(false);
 	session().data().stories().decrementPreloadingMainSources();
 	clearSearchResults();
@@ -5067,9 +5124,11 @@ rpl::producer<> InnerWidget::refreshHashtagsRequests() const {
 void InnerWidget::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
-	if ((_visibleTop != visibleTop || _visibleBottom != visibleBottom)
-		&& (_state == WidgetState::Default)) {
-		_rowsScrollCache.markScrolling();
+	if (_visibleTop != visibleTop || _visibleBottom != visibleBottom) {
+		if (_state == WidgetState::Default) {
+			_rowsScrollCache.markScrolling();
+		}
+		_listViews->moved();
 	}
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
@@ -5816,6 +5875,7 @@ void InnerWidget::clearFilter() {
 void InnerWidget::setState(WidgetState state) {
 	_state = state;
 	updateCommunityRequestableGeometry();
+	refreshListViews();
 }
 
 void InnerWidget::selectSkip(int32 direction) {
@@ -6123,6 +6183,42 @@ void InnerWidget::preloadRowsData() {
 			}
 		}
 	}
+}
+
+std::vector<FullMsgId> InnerWidget::listViewRows() const {
+	auto result = std::vector<FullMsgId>();
+	const auto skip = dialogsOffset();
+	const auto top = _visibleTop - skip;
+	const auto bottom = _visibleBottom - skip;
+	const auto &list = _shownList->all();
+	for (auto i = list.findByY(top), e = list.cend(); i != e; ++i) {
+		const auto row = (*i).get();
+		if (row->top() + row->height() > bottom) {
+			break;
+		}
+		const auto history = row->history();
+		const auto item = history ? history->chatListMessage() : nullptr;
+		if (row->top() >= top
+			&& item
+			&& item->isRegular()
+			&& !item->isService()
+			&& history->peer->isBroadcast()
+			&& history->unreadCount() > 0) {
+			const auto group = history->owner().groups().find(item);
+			result.push_back(group
+				? group->items.front()->fullId()
+				: item->fullId());
+		}
+	}
+	return result;
+}
+
+void InnerWidget::refreshListViews() {
+	_listViews->setShown(isVisible()
+		&& (_state == WidgetState::Default)
+		&& !_narrowRatio
+		&& !_controller->activeChatCurrent()
+		&& _controller->widget()->countingReads());
 }
 
 void InnerWidget::switchToFilter(FilterId filterId) {

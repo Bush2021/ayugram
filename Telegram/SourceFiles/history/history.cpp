@@ -685,9 +685,9 @@ not_null<HistoryItem*> History::addNewMessage(
 		MessageFlags localFlags,
 		NewMessageType type) {
 	const auto newMessage = (type == NewMessageType::Unread);
-	if (newMessage && isUnknownMessageDeleted(id)) {
+	if (newMessage && isMessageDeleted(id)) {
 		const auto &updates = session().updates();
-		LOG(("Unknown deleted message re-added. "
+		LOG(("Deleted message re-added. "
 			"Peer ID: %1, Message ID: %2, Source: %3.")
 			.arg(peer->id.value & PeerId::kChatTypeMask)
 			.arg(id.bare)
@@ -3500,6 +3500,9 @@ bool History::shouldBeInChatList() const {
 		return !(community->flags() & ChannelDataFlag::Forbidden)
 			&& !community->haveLeft()
 			&& (community->flags() & ChannelDataFlag::CommunityCollapsed);
+	} else if (const auto broadcast = peer->asChannel()
+		; broadcast && broadcast->inNews()) {
+		return false;
 	} else if (isPinnedDialog(FilterId())) {
 		return true;
 	} else if (const auto channel = peer->asChannel()) {
@@ -3528,7 +3531,7 @@ void History::unknownMessageDeleted(MsgId messageId) {
 	/*LOG(("History::unknownMessageDeleted. Peer ID: %1, Message ID: %2.")
 		.arg(peer->id.value & PeerId::kChatTypeMask)
 		.arg(messageId.bare));*/
-	_unknownDeletedMessages[messageId] = base::unixtime::now();
+	rememberDeletedMessage(messageId);
 	if (const auto hint = _topMessageHint.get()) {
 		hint->unknownMessageDeleted(messageId);
 	}
@@ -3537,8 +3540,12 @@ void History::unknownMessageDeleted(MsgId messageId) {
 	}
 }
 
-bool History::isUnknownMessageDeleted(MsgId messageId) const {
-	return _unknownDeletedMessages.contains(messageId);
+void History::rememberDeletedMessage(MsgId messageId) {
+	_deletedMessages[messageId] = base::unixtime::now();
+}
+
+bool History::isMessageDeleted(MsgId messageId) const {
+	return _deletedMessages.contains(messageId);
 }
 
 bool History::isServerSideUnread(not_null<const HistoryItem*> item) const {
@@ -3565,6 +3572,7 @@ void History::applyDialog(
 		data.vread_outbox_max_id().v);
 	applyDialogTopMessage(data.vtop_message().v);
 	setUnreadMark(data.is_unread_mark());
+	peer->setSpamMarked(data.is_spam());
 	unreadMentions().setCount(data.vunread_mentions_count().v);
 	unreadReactions().setCount(data.vunread_reactions_count().v);
 	const auto pollVotesCount = data.vunread_poll_votes_count().v;

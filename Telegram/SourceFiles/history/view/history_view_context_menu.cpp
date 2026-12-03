@@ -61,6 +61,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_reaction_preview.h"
 #include "history/view/history_view_schedule_box.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -114,6 +115,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
+#include "window/window_peer_menu_contact.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -525,7 +527,8 @@ void AddDocumentActions(
 
 void AddPostLinkAction(
 		not_null<Ui::PopupMenu*> menu,
-		const ContextMenuRequest &request) {
+		const ContextMenuRequest &request,
+		not_null<ListWidget*> list) {
 	const auto item = request.item;
 	if (!item
 		|| !item->hasDirectLink()
@@ -536,11 +539,13 @@ void AddPostLinkAction(
 		&& !request.link->copyToClipboardContextItemText().isEmpty()) {
 		return;
 	}
+	const auto itemId = item->fullId();
 	AddPostLinkAction(
 		menu,
 		request.navigation->parentController(),
 		item,
-		(request.view ? request.view->context() : Context::History));
+		(request.view ? request.view->context() : Context::History),
+		[=] { ReportVisitPostLinkCopy(list, itemId); });
 }
 
 MessageIdsList ExtractIdsList(const SelectedItems &items) {
@@ -1400,7 +1405,7 @@ void AddMessageActions(
 		AyuUi::AddMessageDetailsAction(menu, request.item);
 	}
 
-	AddPostLinkAction(menu, request);
+	AddPostLinkAction(menu, request, list);
 	AddForwardAction(menu, request, list);
 	AddOfferAction(menu, request, list);
 	AddSendNowAction(menu, request, list);
@@ -1655,7 +1660,8 @@ void AddPostLinkAction(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item,
-		Context context) {
+		Context context,
+		Fn<void()> copied) {
 	if (!item->hasDirectLink() || IsAnchoredEphemeral(item)) {
 		return;
 	}
@@ -1664,7 +1670,12 @@ void AddPostLinkAction(
 		(item->history()->peer->isMegagroup()
 			? tr::lng_context_copy_message_link
 			: tr::lng_context_copy_post_link)(tr::now),
-		[=] { CopyPostLink(controller, itemId, context); },
+		[=] {
+			CopyPostLink(controller, itemId, context);
+			if (copied) {
+				copied();
+			}
+		},
 		&st::menuIconLink);
 }
 
@@ -1881,6 +1892,27 @@ void FillContextMenuItems(
 		if (const auto contact = itemMedia
 			? itemMedia->sharedContact()
 			: nullptr) {
+			if (view->data()->allowsForward()
+				&& !list->hasCopyRestriction(view->data())
+				&& !contact->vcard.isEmpty()) {
+				const auto share = [=] {
+					const auto item = owner->message(itemId);
+					const auto media = item
+						? item->media()
+						: nullptr;
+					const auto card = media
+						? media->sharedContact()
+						: nullptr;
+					if (card) {
+						PeerMenuShareContactBox(
+							list->controller(),
+							*card);
+					}
+				};
+				result->addAction(
+					tr::lng_info_share_contact(tr::now),
+					share);
+			}
 			const auto phone = contact->phoneNumber;
 			result->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
 				QGuiApplication::clipboard()->setText(phone);

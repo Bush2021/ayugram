@@ -401,7 +401,10 @@ HistoryInner::HistoryInner(
 , _migrated(history->migrateFrom())
 , _translateTracker(std::make_unique<HistoryView::TranslateTracker>(history))
 , _readMetricsTracker(std::make_unique<HistoryView::ReadMetricsTracker>(
-	_peer))
+	&_peer->session(),
+	[surface = HistoryView::ChatReadSurface(_peer)](not_null<HistoryItem*>) {
+		return Api::ReadMetricTag{ .surface = surface };
+	}))
 , _pathGradient(
 	HistoryView::MakePathShiftGradient(
 		controller->chatStyle(),
@@ -465,6 +468,7 @@ HistoryInner::HistoryInner(
 	) | rpl::on_next([=] {
 		registerReadMetricsActivity();
 	}, lifetime());
+	_readMetricsTracker->registerActivity(); // Opening counts.
 	_controller->gifPauseLevelChanged(
 	) | rpl::on_next([=] {
 		if (!elementAnimationsPaused()) {
@@ -1520,9 +1524,7 @@ void HistoryInner::startEffectOnRead(not_null<HistoryItem*> item) {
 void HistoryInner::paintEvent(QPaintEvent *e) {
 	const auto overlapped = _controller->contentOverlapped(this, e);
 	const auto pendingResized = hasPendingResizedItems();
-	_readMetricsTracker->setScreenActive(!overlapped
-		&& !pendingResized
-		&& _widget->markingContentsRead());
+	refreshReadMetricsScreen();
 	if (overlapped || pendingResized) {
 		return;
 	} else if (_recountedAfterPendingResizedItems) {
@@ -4615,12 +4617,17 @@ void HistoryInner::markReadMetricsStale() {
 }
 
 void HistoryInner::registerReadMetricsActivity() {
-	if (_widget->markingContentsRead()) {
+	if (_widget->countingReads()) {
 		_readMetricsTracker->registerActivity();
 	}
 }
 
+void HistoryInner::refreshReadMetricsScreen() {
+	_readMetricsTracker->setScreenActive(_widget->countingReads());
+}
+
 void HistoryInner::checkActivation() {
+	refreshReadMetricsScreen();
 	if (!_widget->markingMessagesRead()) {
 		return;
 	}
@@ -4771,7 +4778,6 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 	_visibleAreaTop = top;
 	_visibleAreaBottom = bottom;
 	markReadMetricsStale();
-	registerReadMetricsActivity();
 	const auto visibleAreaHeight = bottom - top;
 
 	// if history has pending resize events we should not update scrollTopItem

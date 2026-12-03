@@ -89,6 +89,8 @@ struct ContentLayout;
 
 namespace Media::View {
 
+class RecognitionTranslation;
+
 class VideoStream;
 class PlaybackSponsored;
 class GroupThumbs;
@@ -133,6 +135,9 @@ public:
 	void notifyFileDialogShown(bool shown);
 
 	void clearSession();
+
+	[[nodiscard]] ShownMediaState shownMedia() const;
+	[[nodiscard]] rpl::producer<ShownMediaState> shownMediaChanges() const;
 
 	// ClickHandlerHost interface
 	void clickHandlerActiveChanged(const ClickHandlerPtr &p, bool active) override;
@@ -278,6 +283,8 @@ private:
 	void playbackResumeOnCall();
 	void playbackPauseMusic();
 	void switchToPip();
+	void pipClosing();
+	[[nodiscard]] ShownMediaState computeShownMedia() const;
 	[[nodiscard]] int topNotchSkip() const;
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> uiShow();
 
@@ -316,6 +323,10 @@ private:
 	void showMediaOverview();
 	void copyMedia();
 	void recognize();
+	void translateRecognition(std::vector<RecognitionSpan> spans);
+	[[nodiscard]] RecognitionSelection &activeRecognition();
+	[[nodiscard]] RecognitionPosition recognitionPositionAt(QPoint position);
+	[[nodiscard]] bool recognitionInteractive() const;
 	void draw();
 	void receiveMouse();
 	void showAttachedStickers();
@@ -432,7 +443,9 @@ private:
 	void markTimedMediaRead();
 	void checkSingleViewMediaBurn();
 
-	void fillContextMenuActions(const Ui::Menu::MenuCallback &addAction);
+	void fillContextMenuActions(
+		const Ui::Menu::MenuCallback &addAction,
+		std::optional<QPoint> position = std::nullopt);
 
 	void resizeCenteredControls();
 	void resizeContentByScreenSize();
@@ -645,9 +658,13 @@ private:
 
 	void refreshScreenshotProtection(bool carry);
 	[[nodiscard]] bool contentNeedsScreenshotProtection() const;
+	void applyScreenshotProtection();
+	void destroyProtectedWindow();
+	void replaceProtectedWindow();
 
 	bool _opengl = false;
 	bool _screenshotProtected = false;
+	bool _retireProtectedWindow = false;
 	const std::unique_ptr<Ui::GL::Window> _wrap;
 	const not_null<Ui::RpWindow*> _window;
 	const std::unique_ptr<Platform::OverlayWidgetHelper> _helper;
@@ -760,6 +777,8 @@ private:
 	std::unique_ptr<QObject> _applicationEventFilter;
 
 	std::unique_ptr<Streamed> _streamed;
+	ShownMedia _pipShown;
+	rpl::variable<ShownMediaState> _shownMedia;
 	std::unique_ptr<PipWrap> _pip;
 	QImage _streamedQualityChangeFrame;
 	crl::time _streamedPosition = 0;
@@ -923,6 +942,7 @@ private:
 	bool _showRecognitionResults = false;
 	Ui::Animations::Simple _recognitionAnimation;
 	RecognitionSelection _recognition;
+	std::unique_ptr<RecognitionTranslation> _translation;
 
 	bool _themePreviewShown = false;
 	uint64 _themePreviewId = 0;

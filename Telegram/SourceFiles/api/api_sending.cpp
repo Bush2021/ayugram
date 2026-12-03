@@ -89,7 +89,7 @@ bool SendToSecretChat(
 		secret,
 		std::move(*media),
 		action.replyTo.messageId,
-		action.options.silent);
+		action.options.sendSilent());
 }
 
 [[nodiscard]] int FillSendMediaOptionFlags(

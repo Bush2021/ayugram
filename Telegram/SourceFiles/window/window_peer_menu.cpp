@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_histories.h"
+#include "data/data_media_types.h"
 #include "data/data_peer_values.h"
 #include "data/data_poll.h"
 #include "data/data_saved_messages.h"
@@ -128,6 +129,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_panel.h"
 #include "window/window_columns.h"
 #include "window/window_controller.h"
+#include "window/window_peer_menu_contact.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
@@ -297,7 +299,8 @@ public:
 	Filler(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &addAction);
+		const PeerMenuCallback &addAction,
+		Fn<void()> restartBot);
 	void fill();
 
 private:
@@ -379,6 +382,7 @@ private:
 	Data::Folder *_folder = nullptr;
 	Data::SavedSublist *_sublist = nullptr;
 	const PeerMenuCallback &_addAction;
+	Fn<void()> _restartBot;
 
 };
 
@@ -516,7 +520,8 @@ void TogglePinnedThread(
 Filler::Filler(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
-	const PeerMenuCallback &addAction)
+	const PeerMenuCallback &addAction,
+	Fn<void()> restartBot)
 : _controller(controller)
 , _request(request)
 , _thread(request.key.thread())
@@ -524,7 +529,8 @@ Filler::Filler(
 , _peer(request.key.peer())
 , _folder(request.key.folder())
 , _sublist(request.key.sublist())
-, _addAction(addAction) {
+, _addAction(addAction)
+, _restartBot(std::move(restartBot)) {
 }
 
 void Filler::addHidePromotion() {
@@ -976,6 +982,9 @@ void Filler::addBlockUser() {
 		return;
 	}
 	const auto window = _controller;
+	const auto restartBot = _restartBot;
+	const auto bound = user->isBlocked();
+	const auto stale = std::make_shared<bool>(false);
 	const auto blockText = [](not_null<UserData*> user) {
 		return user->isBlocked()
 			? ((user->isBot() && !user->isSupport())
@@ -987,8 +996,11 @@ void Filler::addBlockUser() {
 	};
 	const auto blockAction = _addAction(blockText(user), [=] {
 		const auto show = window->uiShow();
-		if (show->showFrozenError()) {
+		if (show->showFrozenError()
+			|| (restartBot && (*stale || (bound != user->isBlocked())))) {
 			return;
+		} else if (user->isBlocked() && restartBot) {
+			restartBot();
 		} else if (user->isBlocked()) {
 			PeerMenuUnblockUserWithBotRestart(show, user);
 		} else if (user->isBot()) {
@@ -1010,7 +1022,11 @@ void Filler::addBlockUser() {
 	auto actionText = _peer->session().changes().peerUpdates(
 		_peer,
 		Data::PeerUpdate::Flag::IsBlocked
-	) | rpl::map([=] { return blockText(user); });
+	) | rpl::map([=] {
+		*stale = *stale || (bound != user->isBlocked());
+		blockAction->setEnabled(!restartBot || !*stale);
+		return blockText(user);
+	});
 	SetActionText(blockAction, std::move(actionText));
 
 	if (user->blockStatus() == UserData::BlockStatus::Unknown) {
@@ -2388,113 +2404,6 @@ void PeerMenuDeleteTopic(
 	PeerMenuDeleteTopic(navigation, topic->peer(), topic->rootId());
 }
 
-void PeerMenuShareContactBox(
-		not_null<Window::SessionNavigation*> navigation,
-		not_null<UserData*> user) {
-	if (navigation->showFrozenError()) {
-		return;
-	}
-	// There is no async to make weak from controller.
-	const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
-	auto callback = [=](not_null<Data::Thread*> thread) {
-		const auto peer = thread->peer();
-		if (!Data::CanSend(thread, ChatRestriction::SendOther)) {
-			navigation->parentController()->show(
-				Ui::MakeInformBox(tr::lng_forward_share_cant()));
-			return;
-		} else if (peer->isSelf()) {
-			auto action = Api::SendAction(thread);
-			action.clearDraft = false;
-			user->session().api().shareContact(user, action);
-			navigation->showToast(tr::lng_share_done(tr::now));
-			if (auto strong = *weak) {
-				strong->closeBox();
-			}
-			return;
-		}
-		const auto title = thread->asTopic()
-			? thread->asTopic()->title()
-			: peer->name();
-		auto recipient = peer->isUser()
-			? title
-			: ('\xAB' + title + '\xBB');
-		struct State {
-			base::weak_ptr<Data::Thread> weak;
-			Fn<void(Api::SendOptions)> share;
-			SendPaymentHelper sendPayment;
-		};
-		const auto state = std::make_shared<State>();
-		state->weak = thread;
-		state->share = [=, weakState = std::weak_ptr(state)](
-				Api::SendOptions options) {
-			const auto state = weakState.lock();
-			if (!state) {
-				return;
-			}
-			const auto strong = state->weak.get();
-			if (!strong) {
-				state->share = nullptr;
-				return;
-			}
-
-			auto action = Api::SendAction(strong, options);
-			action.clearDraft = false;
-
-			const auto withPaymentApproved = [=](int stars) {
-				if (const auto onstack = state->share) {
-					auto copy = options;
-					copy.starsApproved = stars;
-					onstack(copy);
-				}
-			};
-			const auto checked = state->sendPayment.check(
-				navigation,
-				peer,
-				action.options,
-				1,
-				withPaymentApproved);
-			if (!checked) {
-				return;
-			}
-			navigation->showThread(
-				strong,
-				ShowAtTheEndMsgId,
-				Window::SectionShow::Way::ClearStack);
-			strong->session().api().shareContact(user, action);
-			state->share = nullptr;
-		};
-
-		navigation->parentController()->show(
-			Ui::MakeConfirmBox({
-				.text = tr::lng_forward_share_contact(
-					tr::now,
-					lt_recipient,
-					recipient),
-				.confirmed = [state](Fn<void()> &&close) {
-					state->share({});
-					close();
-				},
-				.confirmText = tr::lng_forward_send(),
-			}));
-	};
-	*weak = navigation->parentController()->show(
-		Box<PeerListBox>(
-			std::make_unique<ChooseRecipientBoxController>(
-				ChooseRecipientArgs{
-					.session = &navigation->session(),
-					.callback = std::move(callback),
-					.filter = [](not_null<Data::Thread*> thread) {
-						return !thread->peer()->isSecretChat();
-					},
-					.moneyRestrictionError = WriteMoneyRestrictionError,
-				}),
-			[](not_null<PeerListBox*> box) {
-				box->addButton(tr::lng_cancel(), [=] {
-					box->closeBox();
-				});
-			}));
-}
-
 void PeerMenuCreatePoll(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
@@ -2923,9 +2832,13 @@ void PeerMenuBlockUserBox(
 
 void PeerMenuUnblockUserWithBotRestart(
 		std::shared_ptr<Ui::Show> show,
-		not_null<UserData*> user) {
+		not_null<UserData*> user,
+		Fn<void(bool)> restart) {
 	user->session().api().blockedPeers().unblock(user, [=](bool success) {
-		if (success && user->isBot() && !user->isSupport()) {
+		const auto bot = success && user->isBot() && !user->isSupport();
+		if (restart) {
+			restart(bot);
+		} else if (bot) {
 			user->session().api().sendBotStart(show, user);
 		}
 	});
@@ -4490,8 +4403,9 @@ Fn<void()> DeleteSublistHandler(
 void FillDialogsEntryMenu(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &callback) {
-	Filler(controller, request, callback).fill();
+		const PeerMenuCallback &callback,
+		Fn<void()> restartBot) {
+	Filler(controller, request, callback, std::move(restartBot)).fill();
 }
 
 bool FillVideoChatMenu(

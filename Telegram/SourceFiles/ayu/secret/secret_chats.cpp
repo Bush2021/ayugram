@@ -651,7 +651,7 @@ void Chats::startUpload(
 		.groupedId = album ? album->groupId : uint64(0),
 		.fingerprint = Crypto::FileKeyFingerprint(key),
 		.photo = photo,
-		.silent = file->to.options.silent,
+		.silent = file->to.options.sendSilent(),
 	});
 	auto upload = MakePreparedFile({
 		.id = RandomId(),

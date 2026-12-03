@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "api/api_editing.h"
 #include "api/api_forward_reply.h"
+#include "api/api_news_feed.h"
 #include "api/api_sending.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -69,6 +70,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_paid_reaction_toast.h"
 #include "history/view/history_view_pinned_section.h"
 #include "history/view/history_view_pinned_tracker.h"
+#include "history/view/history_view_read_metrics_tracker.h"
 #include "history/view/history_view_schedule_box.h"
 #include "history/view/history_view_scheduled_section.h"
 #include "history/view/history_view_self_forwards_tagger.h"
@@ -77,6 +79,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_subsection_tabs.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/view/history_view_translate_tracker.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_drag_area.h"
 #include "history/history_inner_widget.h"
@@ -684,6 +687,21 @@ ChatWidget::ChatWidget(
 		}
 	}, _inner->lifetime());
 
+	_inner->explicitNavigations(
+	) | rpl::filter([=](FullMsgId id) {
+		return _newsHeld
+			&& (id != FullMsgId(_history->peer->id, _newsHeld->target));
+	}) | rpl::on_next([=] {
+		cancelNewsReconcile();
+	}, _inner->lifetime());
+
+	if (mode() == Mode::History && _peer->isBroadcast()) {
+		session().api().newsVisit().changes(
+		) | rpl::on_next([=] {
+			_inner->refreshReadMetricTags();
+		}, _inner->lifetime());
+	}
+
 	_inner->setInsertTextCallback([=](const QString &text) {
 		if (const auto field = _composeControls->fieldForMention()) {
 			Menu::InsertTextAtCursor(field, text);
@@ -1091,6 +1109,7 @@ ChatWidget::~ChatWidget() {
 		box->closeBox();
 	}
 	_composeControls->closeSendAsFileBox();
+	cancelNewsReconcile();
 	if (_inner) {
 		_inner->setAboutView(nullptr);
 	}
@@ -2502,7 +2521,8 @@ void ChatWidget::send(Api::SendOptions options) {
 		_composeControls->getTextWithAppliedMarkdown(),
 		true,
 		options,
-		nullptr);
+		nullptr,
+		true);
 }
 
 void ChatWidget::supportInitAutocomplete() {
@@ -2719,7 +2739,8 @@ void ChatWidget::sendTextWithTags(
 		TextWithTags textWithTags,
 		bool useCurrentWebPageDraft,
 		Api::SendOptions options,
-		Fn<void()> done) {
+		Fn<void()> done,
+		bool fromField) {
 	if (!options.scheduled) {
 		_cornerButtons.clearReplyReturns();
 	}
@@ -2800,7 +2821,11 @@ void ChatWidget::sendTextWithTags(
 	session().api().sendMessage(std::move(message), nextLocalMessageId);
 	_justMarkingAsRead = false;
 
-	_composeControls->clear(justMarkingAsRead);
+	const auto created = fromField
+		&& session().data().message(_peer, nextLocalMessageId);
+	_composeControls->clear(
+		justMarkingAsRead,
+		created ? &textWithTags : nullptr);
 	session().sendProgressManager().update(
 		_history,
 		_repliesRootId,
@@ -4021,6 +4046,9 @@ void ChatWidget::showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId,
 		const Window::SectionShow &params) {
+	if (!params.fromNews) {
+		cancelNewsReconcile();
+	}
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
 	}
@@ -4029,10 +4057,15 @@ void ChatWidget::showAtPosition(
 	const auto ignore = params.silentMissingMessage
 		|| (_repliesRootId
 			&& (position.fullId.msg == _repliesRootId));
-	_inner->showAtPosition(
-		position,
-		params,
-		_cornerButtons.doneJumpFrom(position.fullId, originItemId, ignore));
+	auto done = _cornerButtons.doneJumpFrom(
+		position.fullId,
+		originItemId,
+		ignore);
+	if (params.fromNews) {
+		_inner->showAtPositionKept(position, params, std::move(done));
+	} else {
+		_inner->showAtPosition(position, params, std::move(done));
+	}
 }
 
 void ChatWidget::updateAdaptiveLayout() {
@@ -4143,6 +4176,8 @@ bool ChatWidget::showInternal(
 				&& !logMemento->highlightId()
 				&& !logMemento->sendBotStart()
 				&& !logMemento->maybeSendBotStart()) {
+				const auto wasNews = (_newsHeld != nullptr);
+				setNewsPost(FullMsgId());
 				const auto list = logMemento->list();
 				const auto toEnd = (list->aroundPosition()
 					== Data::MaxMessagePosition);
@@ -4153,6 +4188,9 @@ bool ChatWidget::showInternal(
 					showAtEnd();
 				} else {
 					showAtPosition(Data::UnreadMessagePosition);
+				}
+				if (wasNews) {
+					_inner->refreshViewer();
 				}
 			} else {
 				restoreState(logMemento);
@@ -4515,6 +4553,25 @@ void ChatWidget::unreadCountUpdated() {
 	}
 }
 
+void ChatWidget::setNewsPost(FullMsgId id) {
+	cancelNewsReconcile();
+	if (const auto was = base::take(_newsHeld)) {
+		was->ids.clear();
+		was->excluded.clear();
+	}
+	if (const auto post = session().data().message(id)) {
+		_newsHeld = Data::HoldHistoryMessages(post);
+		_newsHeld->reconcileAllowed = true;
+		_inner->clearUnreadBar();
+	}
+}
+
+void ChatWidget::cancelNewsReconcile() {
+	if (_newsHeld) {
+		_newsHeld->reconcileAllowed = false;
+	}
+}
+
 void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
@@ -4554,6 +4611,9 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 			return true;
 		});
 	}
+	setNewsPost(memento->fromNews()
+		? ResolveHighlightId(_history, memento->highlightId())
+		: FullMsgId());
 	_inner->restoreState(memento->list());
 	if (const auto highlight = memento->highlightId()) {
 		auto params = Window::SectionShow(
@@ -4561,6 +4621,7 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 			anim::type::instant);
 		params.highlight = memento->highlight();
 		params.silentMissingMessage = memento->silentMissingMessage();
+		params.fromNews = memento->fromNews();
 		showAtPosition(Data::MessagePosition{
 			.fullId = ResolveHighlightId(_history, highlight),
 			.date = TimeId(0),
@@ -4696,18 +4757,20 @@ void ChatWidget::updateControlsGeometry() {
 		_skipScrollEvent = false;
 	}
 	if (!_scroll->isHidden()) {
-		if (wasAtBottom) {
-			_scroll->scrollToY(_scroll->scrollTopMax());
-		} else if (newScrollDelta && _scroll->scrollTop()) {
-			const auto requested = _scroll->scrollTop() + *newScrollDelta;
-			const auto target = _scroll->computeScrollToY(requested);
-			const auto now = _scroll->scrollTop();
-			// Past an edge ElasticScroll may not apply the computed target.
-			if (now >= 0 && now <= _scroll->scrollTopMax()) {
-				// Scrolling can re-enter layout and re-pin the collapse.
-				_inner->shiftScrollBaseline(target - now);
+		if (!_inner->keepsPosition()) {
+			if (wasAtBottom) {
+				_scroll->scrollToY(_scroll->scrollTopMax());
+			} else if (newScrollDelta && _scroll->scrollTop()) {
+				const auto requested = _scroll->scrollTop() + *newScrollDelta;
+				const auto target = _scroll->computeScrollToY(requested);
+				const auto now = _scroll->scrollTop();
+				// Past an edge ElasticScroll may not apply the computed target.
+				if (now >= 0 && now <= _scroll->scrollTopMax()) {
+					// Scrolling can re-enter layout and re-pin the collapse.
+					_inner->shiftScrollBaseline(target - now);
+				}
+				_scroll->scrollToY(requested);
 			}
-			_scroll->scrollToY(requested);
 		}
 		updateInnerVisibleArea();
 	}
@@ -5386,7 +5449,8 @@ rpl::producer<Data::MessagesSlice> ChatWidget::historySource(
 		_history,
 		aroundId,
 		limitBefore,
-		limitAfter
+		limitAfter,
+		_newsHeld
 	) | rpl::before_next([=](const Data::MessagesSlice &slice) {
 		markLoaded();
 		maybeUpdateLastKeyboardFromSlice(slice);
@@ -5507,9 +5571,9 @@ bool ChatWidget::listAllowsReadEffect(not_null<const Element*>) {
 MessagesBarData ChatWidget::listMessagesBar(
 		const std::vector<not_null<Element*>> &elements,
 		bool markLastAsRead) {
-	if (elements.empty()) {
-		return {};
-	} else if (_sublist && !_sublist->parentChat()) {
+	if (elements.empty()
+		|| (_sublist && !_sublist->parentChat())
+		|| (_newsHeld && !markLastAsRead)) {
 		return {};
 	}
 	const auto repliesTill = _replies
@@ -6091,16 +6155,23 @@ void ChatWidget::listOpenPhoto(
 		_peer,
 		resolvedTopic(),
 		SendPermission::Files);
-	controller()->openPhoto(
-		photo,
-		{
-			context,
-			(item && _peer->isForum())
-				? item->topicRootId()
-				: _repliesRootId,
-			_monoforumPeerId,
-			showDrawButton,
-		});
+	const auto open = [&] {
+		controller()->openPhoto(
+			photo,
+			{
+				context,
+				(item && _peer->isForum())
+					? item->topicRootId()
+					: _repliesRootId,
+				_monoforumPeerId,
+				showDrawButton,
+			});
+	};
+	if (item) {
+		OpenVisitPhoto(item, listReadMetricTag(item), photo, open);
+	} else {
+		open();
+	}
 }
 
 void ChatWidget::listOpenDocument(
@@ -6112,17 +6183,27 @@ void ChatWidget::listOpenDocument(
 		_peer,
 		resolvedTopic(),
 		SendPermission::Files);
-	controller()->openDocument(
-		document,
-		showInMediaView,
-		{
-			context,
-			(item && _peer->isForum())
-				? item->topicRootId()
-				: _repliesRootId,
-			_monoforumPeerId,
-			showDrawButton,
-		});
+	const auto open = [&](Fn<void()> opened) {
+		controller()->openDocument(
+			document,
+			showInMediaView,
+			{
+				context,
+				(item && _peer->isForum())
+					? item->topicRootId()
+					: _repliesRootId,
+				_monoforumPeerId,
+				showDrawButton,
+			},
+			nullptr,
+			std::nullopt,
+			std::move(opened));
+	};
+	if (item) {
+		OpenVisitDocument(item, listReadMetricTag(item), document, open);
+	} else {
+		open(nullptr);
+	}
 }
 
 void ChatWidget::listPaintEmpty(
@@ -6151,6 +6232,21 @@ bool ChatWidget::listElementHideTopicButton(
 
 History *ChatWidget::listTranslateHistory() {
 	return _history;
+}
+
+Api::ReadMetricTag ChatWidget::listReadMetricTag(
+		not_null<HistoryItem*> item) {
+	if (mode() == Mode::Replies) {
+		return { .surface = computeAreComments()
+			? Api::EventSurface::Discussion
+			: ChatReadSurface(_peer) };
+	}
+	auto result = Api::ReadMetricTag{ .surface = ChatReadSurface(_peer) };
+	if (result.surface == Api::EventSurface::Channel) {
+		result.recommendation = session().api().newsVisit().lookup(
+			item->fullId());
+	}
+	return result;
 }
 
 void ChatWidget::listAddTranslatedItems(
