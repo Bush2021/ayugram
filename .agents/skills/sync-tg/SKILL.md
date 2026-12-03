@@ -27,12 +27,26 @@ Read `AGENTS.md` and `FORK.md` first. Treat `FORK.md` as the source of truth for
 - Let non-forked submodules follow Telegram's intended commits after verifying ambiguous ancestry.
 - Stage only paths whose resolution has been inspected.
 
+## Upstream feature audit
+
+A sync also adapts the fork to what Telegram added, beyond resolving conflicts. Before offering publication:
+
+- Read every non-merge commit in `<merge-base>..tg/dev` and summarize them for the user, grouped by feature.
+- List every MTP request, update, sponsored surface and `api.tl` method or flag the merge adds or changes. Check each against the fork's behavior:
+  - ghost mode: anything that reports reading, viewing, listening, online state, typing or time spent, including analytics and recommendation feedback;
+  - ad blocking: every sponsored request and parser, in each mode;
+  - saved deleted and edited messages, filters, local premium, secret chats;
+  - branding, and the privacy behavior `README.md` promises.
+- For a new server field or flag, check whether official clients use it too (Telegram-iOS `master`), to tell server features from tdesktop-only ones.
+- Report each gap with a proposed design and wait for the user's decision. Commit adaptations separately from the merge.
+
 ## Verification and publication
 
 The merge is locally complete only when:
 
 - the merge contains the intended Telegram parent and preserves the AyuGram behavior;
 - every protected-surface difference from the starting snapshot is reviewed and intentional;
+- the upstream feature audit is reported and each gap has the user's decision;
 - all submodules are clean, aligned with their recorded commits, and forked pointers belong to the intended fork histories;
 - the parent worktree is clean and the checkout has returned to `dev`.
 
