@@ -149,7 +149,7 @@ folder that belongs alongside the executable.
 | Build | Workflow and branch | Artifact |
 | --- | --- | --- |
 | Windows x64 | [Windows / dev](https://github.com/Bush2021/ayugram/actions/workflows/win.yml?query=branch%3Adev) | `AyuGram x64 Ninja Multi-Config` |
-| macOS, universal | [macOS / dev](https://github.com/Bush2021/ayugram/actions/workflows/mac.yml?query=branch%3Adev) | `AyuGram` |
+| macOS, Apple silicon | [macOS / dev](https://github.com/Bush2021/ayugram/actions/workflows/mac.yml?query=branch%3Adev) | `AyuGram` |
 
 Development builds can contain features added since the latest release. Artifacts
 expire, so use a recent successful run if an older download is unavailable.
@@ -158,8 +158,9 @@ expire, so use a recent successful run if an older download is unavailable.
 
 Download versioned packages from [Releases](https://github.com/Bush2021/ayugram/releases).
 Windows packages have `_windows_x64` in their filenames, and macOS packages have
-`_macOS_universal`. Older releases also have a `_Qt6_win10+` Windows package; the
-`_windows_x64` package in those releases uses Qt 5.
+`_macOS_arm64`. The macOS packages run on Apple silicon Macs with macOS 12 or later.
+Older releases also have a `_Qt6_win10+` Windows package; the `_windows_x64`
+package in those releases uses Qt 5.
 
 Releases follow upstream releases. For newer changes between releases, use the
 Actions builds above. All of these builds require manual updates.
