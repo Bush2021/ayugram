@@ -1463,10 +1463,12 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._semiTransparentDeletedMessages = j.value("semiTransparentDeletedMessages", defaults._semiTransparentDeletedMessages.current());
 	if (j.contains("adsMode")) {
 		s._adsMode = j.value("adsMode", defaults._adsMode.current());
-	} else {
-		s._adsMode = j.value("disableAds", defaults.disableAds())
+	} else if (j.contains("disableAds")) {
+		s._adsMode = j.value("disableAds", true)
 			? AdsMode::Strict
 			: AdsMode::Show;
+	} else {
+		s._adsMode = defaults._adsMode.current();
 	}
 	s._disableStories = j.value("disableStories", defaults._disableStories.current());
 	s._disableCustomBackgrounds = j.value("disableCustomBackgrounds", defaults._disableCustomBackgrounds.current());
