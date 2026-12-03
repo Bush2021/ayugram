@@ -677,6 +677,13 @@ void BuildOther(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 			AyuSettings::getInstance().setAdsMode(static_cast<AdsMode>(index));
 		},
 	});
+	ayu.addSettingToggle({
+		.id = u"ayu/sendUsageStatistics"_q,
+		.title = tr::ayu_SendUsageStatistics(),
+		.getter = &AyuSettings::sendUsageStatistics,
+		.setter = &AyuSettings::setSendUsageStatistics,
+	});
+	builder.addDividerText(tr::ayu_SendUsageStatisticsDescription());
 }
 
 const auto kMeta = BuildHelper({

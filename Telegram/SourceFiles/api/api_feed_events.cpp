@@ -220,7 +220,8 @@ void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
 	if (repeated(event)
-		|| !AyuSettings::ghost(_session).sendReadMessages()) {
+		|| !AyuSettings::ghost(_session).sendReadMessages()
+		|| !AyuSettings::getInstance().sendUsageStatistics()) {
 		return;
 	}
 	const auto eventTime = base::unixtime::now();
@@ -280,7 +281,8 @@ void FeedEvents::push(MTPInputFeedEvent &&event) {
 	if (IsRating(event)) {
 		_ratings.push_back(event);
 		sendRating(event);
-	} else if (!AyuSettings::ghost(_session).sendReadMessages()) {
+	} else if (!AyuSettings::ghost(_session).sendReadMessages()
+		|| !AyuSettings::getInstance().sendUsageStatistics()) {
 		return;
 	} else {
 		_pending.push_back(std::move(event));

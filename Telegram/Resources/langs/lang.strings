@@ -9727,6 +9727,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_TranslationConsentConfirm" = "Activate";
 "ayu_FetchMissingMusicCovers" = "Fetch Missing Music Covers from Apple";
 "ayu_FetchMissingMusicCoversDescription" = "When enabled, tracks without Telegram-provided artwork send their title and performer to Apple's iTunes Search service. Apple may receive your IP address and request metadata.";
+"ayu_SendUsageStatistics" = "Send Usage Statistics";
+"ayu_SendUsageStatisticsDescription" = "Time spent on channel posts, opened links and media, and music listening time. Telegram uses them for recommendations.";
 "ayu_OpenAiTranslationSettings" = "OpenAI Settings";
 "ayu_OpenAiTranslationModel" = "Model";
 "ayu_OpenAiTranslationApiUrl" = "API URL";

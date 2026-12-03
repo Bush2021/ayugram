@@ -1273,6 +1273,12 @@ void AyuSettings::setFetchMissingMusicCovers(bool val) {
 	save();
 }
 
+void AyuSettings::setSendUsageStatistics(bool val) {
+	if (_sendUsageStatistics.current() == val) return;
+	_sendUsageStatistics = val;
+	save();
+}
+
 void AyuSettings::setImproveLinkPreviews(bool val) {
 	if (_improveLinkPreviews.current() == val) return;
 	_improveLinkPreviews = val;
@@ -1427,6 +1433,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"openAiTranslationSettings", s._openAiTranslationSettings},
 		{"adaptiveCoverColor", s._adaptiveCoverColor.current()},
 		{"fetchMissingMusicCovers", s._fetchMissingMusicCovers.current()},
+		{"sendUsageStatistics", s._sendUsageStatistics.current()},
 		{"improveLinkPreviews", s._improveLinkPreviews.current()},
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
@@ -1548,6 +1555,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	}
 	s._adaptiveCoverColor = j.value("adaptiveCoverColor", defaults._adaptiveCoverColor.current());
 	s._fetchMissingMusicCovers = j.value("fetchMissingMusicCovers", defaults._fetchMissingMusicCovers.current());
+	s._sendUsageStatistics = j.value("sendUsageStatistics", defaults._sendUsageStatistics.current());
 	s._improveLinkPreviews = j.value("improveLinkPreviews", defaults._improveLinkPreviews.current());
 	s._avatarCorners = j.value("avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = j.value("singleCornerRadius", defaults._singleCornerRadius.current());

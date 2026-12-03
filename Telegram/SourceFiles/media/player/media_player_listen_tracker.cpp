@@ -74,7 +74,8 @@ void MusicListenTracker::report() {
 	const auto duration = static_cast<int>(base::take(_listenedMs) / 1000);
 	if (!document
 		|| duration < kReportDurationSecondsMin
-		|| !AyuSettings::ghost(&document->session()).sendReadMessages()) {
+		|| !AyuSettings::ghost(&document->session()).sendReadMessages()
+		|| !AyuSettings::getInstance().sendUsageStatistics()) {
 		return;
 	}
 

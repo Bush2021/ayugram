@@ -78,7 +78,8 @@ ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
 void ReadMetrics::add(
 		not_null<PeerData*> peer,
 		FinalizedReadMetric metric) {
-	if (!AyuSettings::ghost(&peer->session()).sendReadMessages()) {
+	if (!AyuSettings::ghost(&peer->session()).sendReadMessages()
+		|| !AyuSettings::getInstance().sendUsageStatistics()) {
 		return;
 	}
 	_pending[peer].push_back(metric);

@@ -427,6 +427,7 @@ public:
 	[[nodiscard]] TranslationProvider translationProvider() const { return _translationProvider.current(); }
 	[[nodiscard]] bool adaptiveCoverColor() const { return _adaptiveCoverColor.current(); }
 	[[nodiscard]] bool fetchMissingMusicCovers() const { return _fetchMissingMusicCovers.current(); }
+	[[nodiscard]] bool sendUsageStatistics() const { return _sendUsageStatistics.current(); }
 	[[nodiscard]] bool improveLinkPreviews() const { return _improveLinkPreviews.current(); }
 	[[nodiscard]] int avatarCorners() const { return _avatarCorners.current(); }
 	[[nodiscard]] bool singleCornerRadius() const { return _singleCornerRadius.current(); }
@@ -521,6 +522,7 @@ public:
 	void setTranslationProvider(TranslationProvider val);
 	void setAdaptiveCoverColor(bool val);
 	void setFetchMissingMusicCovers(bool val);
+	void setSendUsageStatistics(bool val);
 	void setImproveLinkPreviews(bool val);
 	void setAvatarCorners(int val);
 	void setSingleCornerRadius(bool val);
@@ -800,6 +802,7 @@ private:
 	rpl::variable<TranslationProvider> _translationProvider = TranslationProvider::Telegram;
 	rpl::variable<bool> _adaptiveCoverColor = true;
 	rpl::variable<bool> _fetchMissingMusicCovers = false;
+	rpl::variable<bool> _sendUsageStatistics = true;
 	rpl::variable<bool> _improveLinkPreviews = false;
 	rpl::variable<int> _avatarCorners = 23;
 	rpl::variable<bool> _singleCornerRadius = false;
