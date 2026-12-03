@@ -112,6 +112,8 @@ paths. Built-in automatic updates are disabled; download updates from this repos
 - Fetching missing music artwork from Apple's iTunes Search service is off by
   default. The setting explains which track information is sent when enabled.
 - AyuGram language packs are cached, with network refreshes limited to once per day.
+- Ghost mode's Don't Read Messages also stops reporting how long channel posts stay
+  on screen, what you open from them and from News, and how long you listen to music.
 
 ### Other changes
 

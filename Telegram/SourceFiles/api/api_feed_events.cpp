@@ -18,6 +18,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QApplication>
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Api {
 namespace {
 
@@ -215,7 +219,8 @@ void FeedEvents::add(
 void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
-	if (repeated(event)) {
+	if (repeated(event)
+		|| !AyuSettings::ghost(_session).sendReadMessages()) {
 		return;
 	}
 	const auto eventTime = base::unixtime::now();
@@ -275,6 +280,8 @@ void FeedEvents::push(MTPInputFeedEvent &&event) {
 	if (IsRating(event)) {
 		_ratings.push_back(event);
 		sendRating(event);
+	} else if (!AyuSettings::ghost(_session).sendReadMessages()) {
+		return;
 	} else {
 		_pending.push_back(std::move(event));
 		if (!_requestId && !_timer.isActive()) {

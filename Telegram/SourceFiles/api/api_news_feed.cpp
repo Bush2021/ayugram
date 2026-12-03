@@ -570,6 +570,8 @@ void NewsReadMark::send() {
 		return;
 	} else if (_retryTimer.isActive() || _refreshesLeft > 0) {
 		return;
+	} else if (!AyuSettings::ghost(_session).sendReadMessages()) {
+		return;
 	}
 	_sent = base::take(_pending);
 	_requestId = _api.request(MTPfeed_ReadFeed(
