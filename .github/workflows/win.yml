@@ -139,6 +139,8 @@ jobs:
           GYP_MSVS_VERSION: 2026
         run: |
           set CARGO_INCREMENTAL=0
+          rem Older caches lost these Rust sources to the prune; rebuild their stages.
+          for %%s in (tinyasr tinylid) do if not exist "%LibrariesPath%\%%s\Cargo.toml" del /q "%LibrariesPath%\cache_keys\%%s" 2>nul
           cd %TBUILD%
           %REPO_NAME%\Telegram\build\prepare\win.bat silent skip-debug
 
