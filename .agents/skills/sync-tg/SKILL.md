@@ -38,6 +38,7 @@ A sync also adapts the fork to what Telegram added, beyond resolving conflicts. 
   - saved deleted and edited messages, filters, local premium, secret chats;
   - branding, and the privacy behavior `README.md` promises.
 - For a new server field or flag, check whether official clients use it too (Telegram-iOS `master`), to tell server features from tdesktop-only ones.
+- Read Telegram's changes to CI and library preparation: `.github/workflows/`, including the files the fork deletes (`canary.yml`, `win7-gate.yml`), `Telegram/build/prepare/prepare.py` and `Telegram/build/prune_libraries.sh`. Port what the fork's `win.yml`, `mac.yml` and `mac_packaged.yml` need: new library stages, cache keys, and the sources a cache prune must keep.
 - Report each gap with a proposed design and wait for the user's decision. Commit adaptations separately from the merge.
 
 ## Verification and publication
