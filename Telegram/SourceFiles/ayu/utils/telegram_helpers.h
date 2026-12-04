@@ -137,6 +137,7 @@ void getRegistrationDate(
 	Fn<void(TextWithEntities)> callback);
 
 QString getBetterLinkPreview(const QString &url);
+QString getLinkToOpen(const QString &url);
 
 void applyGhostScheduling(
 	not_null<Main::Session*> session,

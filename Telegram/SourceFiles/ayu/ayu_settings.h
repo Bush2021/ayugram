@@ -437,6 +437,9 @@ public:
 	[[nodiscard]] bool cjkSpacingWhenEditing() const { return _cjkSpacingWhenEditing.current(); }
 	[[nodiscard]] bool showForwardOriginalDate() const { return _showForwardOriginalDate.current(); }
 	[[nodiscard]] const std::vector<AyuFeatures::LinkPreviewRules::Rule> &linkPreviewRules() const { return _linkPreviewRules.current(); }
+	[[nodiscard]] const std::vector<AyuFeatures::LinkPreviewRules::OpenRule> &linkOpenRules() const { return _linkOpenRules.current(); }
+	[[nodiscard]] bool disableAutoLoginToken() const { return _disableAutoLoginToken.current(); }
+	[[nodiscard]] bool disableGlobalSearch() const { return _disableGlobalSearch.current(); }
 
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
@@ -532,6 +535,9 @@ public:
 	void setCjkSpacingWhenEditing(bool val);
 	void setShowForwardOriginalDate(bool val);
 	void setLinkPreviewRules(std::vector<AyuFeatures::LinkPreviewRules::Rule> val);
+	void setLinkOpenRules(std::vector<AyuFeatures::LinkPreviewRules::OpenRule> val);
+	void setDisableAutoLoginToken(bool val);
+	void setDisableGlobalSearch(bool val);
 
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeValue() const { return _useGlobalGhostMode.value(); }
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeChanges() const { return _useGlobalGhostMode.changes(); }
@@ -709,6 +715,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> streamerModeChanges() const { return _streamerMode.changes(); }
 	[[nodiscard]] rpl::producer<bool> showForwardOriginalDateChanges() const { return _showForwardOriginalDate.changes(); }
 	[[nodiscard]] rpl::producer<std::vector<AyuFeatures::LinkPreviewRules::Rule>> linkPreviewRulesValue() const { return _linkPreviewRules.value(); }
+	[[nodiscard]] rpl::producer<std::vector<AyuFeatures::LinkPreviewRules::OpenRule>> linkOpenRulesValue() const { return _linkOpenRules.value(); }
 
 	friend void to_json(nlohmann::json &j, const AyuSettings &s);
 	friend void from_json(const nlohmann::json &j, AyuSettings &s);
@@ -813,6 +820,9 @@ private:
 	rpl::variable<bool> _showForwardOriginalDate = false;
 	rpl::variable<std::vector<AyuFeatures::LinkPreviewRules::Rule>> _linkPreviewRules
 		= AyuFeatures::LinkPreviewRules::Defaults();
+	rpl::variable<std::vector<AyuFeatures::LinkPreviewRules::OpenRule>> _linkOpenRules;
+	rpl::variable<bool> _disableAutoLoginToken = false;
+	rpl::variable<bool> _disableGlobalSearch = false;
 
 	rpl::variable<bool> _useGlobalGhostMode = true;
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;

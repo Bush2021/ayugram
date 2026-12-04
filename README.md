@@ -115,6 +115,14 @@ paths. Built-in automatic updates are disabled; download updates from this repos
 - Turning off Send Usage Statistics stops reporting how long channel posts stay on
   screen, what you open from them and from News, and how long you listen to music.
   Ghost mode's Don't Read Messages also stops these reports.
+- Don't Sign In to Telegram Sites opens links to Telegram's own websites without the
+  login token Telegram adds to them.
+- Disable Global Search stops the chat list search from asking Telegram for public
+  chats and channels that match what you type.
+- Link Opening Rules remove the parameters you list from links you open, such as
+  `utm_source` or YouTube's `si`, and can open another domain instead, for example
+  old.reddit.com for reddit.com. No rules are set by default. Messages keep the
+  original link.
 
 ### Other changes
 

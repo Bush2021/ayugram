@@ -498,6 +498,19 @@ void BuildQoLToggles(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		},
 		.shown = settings->improveLinkPreviewsValue(),
 	});
+	builder.addButton({
+		.id = u"ayu/linkOpenRules"_q,
+		.title = tr::ayu_LinkOpenRules(),
+		.st = &st::settingsButtonNoIcon,
+		.label = settings->linkOpenRulesValue(
+		) | rpl::map([](const auto &rules) {
+			return QString::number(int(rules.size()));
+		}),
+		.onClick = [=] {
+			controller->show(Box(Ui::LinkOpenRulesBox));
+		},
+	});
+	builder.addDividerText(tr::ayu_LinkOpenDescription());
 	ayu.addSettingToggle({
 		.id = u"ayu/fetchMissingMusicCovers"_q,
 		.title = tr::ayu_FetchMissingMusicCovers(),

@@ -1681,6 +1681,12 @@ QString getBetterLinkPreview(const QString &url) {
 		url);
 }
 
+QString getLinkToOpen(const QString &url) {
+	return AyuFeatures::LinkPreviewRules::ApplyOpen(
+		AyuSettings::getInstance().linkOpenRules(),
+		url);
+}
+
 void applyGhostScheduling(
 		not_null<Main::Session*> session,
 		Api::SendOptions &options,

@@ -1338,6 +1338,25 @@ void AyuSettings::setLinkPreviewRules(
 	save();
 }
 
+void AyuSettings::setLinkOpenRules(
+		std::vector<AyuFeatures::LinkPreviewRules::OpenRule> val) {
+	if (_linkOpenRules.current() == val) return;
+	_linkOpenRules = std::move(val);
+	save();
+}
+
+void AyuSettings::setDisableAutoLoginToken(bool val) {
+	if (_disableAutoLoginToken.current() == val) return;
+	_disableAutoLoginToken = val;
+	save();
+}
+
+void AyuSettings::setDisableGlobalSearch(bool val) {
+	if (_disableGlobalSearch.current() == val) return;
+	_disableGlobalSearch = val;
+	save();
+}
+
 void to_json(nlohmann::json &j, const AyuSettings &s) {
 	auto ghostAccounts = nlohmann::json::object();
 	for (const auto &[key, value] : s._ghostAccounts) {
@@ -1443,6 +1462,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"cjkSpacingWhenEditing", s._cjkSpacingWhenEditing.current()},
 		{"showForwardOriginalDate", s._showForwardOriginalDate.current()},
 		{"linkPreviewRules", LinkPreviewRulesToJson(s._linkPreviewRules.current())},
+		{"linkOpenRules", AyuFeatures::LinkPreviewRules::FormatOpen(s._linkOpenRules.current())},
+		{"disableAutoLoginToken", s._disableAutoLoginToken.current()},
+		{"disableGlobalSearch", s._disableGlobalSearch.current()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1567,6 +1589,11 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._linkPreviewRules = (j.contains("linkPreviewRules") && j["linkPreviewRules"].is_array())
 		? LinkPreviewRulesFromJson(j["linkPreviewRules"])
 		: defaults._linkPreviewRules.current();
+	s._linkOpenRules = (j.contains("linkOpenRules") && j["linkOpenRules"].is_string())
+		? AyuFeatures::LinkPreviewRules::ParseOpen(j["linkOpenRules"].get<QString>()).rules
+		: defaults._linkOpenRules.current();
+	s._disableAutoLoginToken = j.value("disableAutoLoginToken", defaults._disableAutoLoginToken.current());
+	s._disableGlobalSearch = j.value("disableGlobalSearch", defaults._disableGlobalSearch.current());
 
 	if (j.contains("messageShotSettings") && j["messageShotSettings"].is_object()) {
 		j["messageShotSettings"].get_to(s._messageShotSettings);

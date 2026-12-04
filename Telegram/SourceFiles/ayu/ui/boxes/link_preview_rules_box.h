@@ -11,5 +11,6 @@ namespace Ui {
 class GenericBox;
 
 void LinkPreviewRulesBox(not_null<Ui::GenericBox*> box);
+void LinkOpenRulesBox(not_null<Ui::GenericBox*> box);
 
 } // namespace Ui

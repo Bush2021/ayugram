@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_url_handlers.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "ayu/utils/telegram_helpers.h"
 
 
 namespace Core {
@@ -79,7 +80,8 @@ const auto kBadPrefix = u"http://"_q;
 	const auto domains = active.appConfig().get<std::vector<QString>>(
 		"autologin_domains",
 		{});
-	if (token.isEmpty()
+	if (AyuSettings::getInstance().disableAutoLoginToken()
+		|| token.isEmpty()
 		|| domain.isEmpty()
 		|| !ranges::contains(domains, domain)) {
 		return url;
@@ -532,26 +534,27 @@ bool UiIntegration::handleUrlClick(
 		}
 	}
 
-	if (AyuUrlHandlers::IsUnsafeExternalUrl(url)) {
-		LOG(("AyuGram: Blocked opening unsafe url: %1").arg(url));
+	const auto target = getLinkToOpen(url);
+	if (AyuUrlHandlers::IsUnsafeExternalUrl(target)) {
+		LOG(("AyuGram: Blocked opening unsafe url: %1").arg(target));
 		return true;
 	}
 
-	if (AyuUrlHandlers::TryHandleSpotify(url)) {
+	if (AyuUrlHandlers::TryHandleSpotify(target)) {
 		return true;
 	}
 
-	auto parsed = UrlForAutoLogin(url);
+	auto parsed = UrlForAutoLogin(target);
 	const auto domain = DomainForAutoLogin(parsed);
 	const auto skip = context.value<ClickHandlerContext>().skipBotAutoLogin;
-	if (skip || !BotAutoLogin(url, domain, context)) {
+	if (skip || !BotAutoLogin(target, domain, context)) {
 		if (const auto opened = HistoryView::VisitLinkOpenedCallback(
 				context,
 				Kind::External)) {
 			opened();
 		}
 		File::OpenUrlWithOwnAutoLogin(
-			UrlWithAutoLoginToken(url, std::move(parsed), domain, context));
+			UrlWithAutoLoginToken(target, std::move(parsed), domain, context));
 	}
 	return true;
 }

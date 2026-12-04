@@ -17,11 +17,18 @@
 #include "styles/style_widgets.h"
 
 namespace Ui {
+namespace {
 
-void LinkPreviewRulesBox(not_null<Ui::GenericBox*> box) {
-	namespace Rules = AyuFeatures::LinkPreviewRules;
+namespace Rules = AyuFeatures::LinkPreviewRules;
 
-	box->setTitle(tr::ayu_LinkPreviewRules());
+void FillRulesBox(
+		not_null<Ui::GenericBox*> box,
+		rpl::producer<QString> title,
+		rpl::producer<QString> about,
+		const QString &current,
+		const QString &defaults,
+		Fn<int(const QString &)> save) {
+	box->setTitle(std::move(title));
 	box->setWidth(st::boxWideWidth);
 
 	const auto field = box->addRow(object_ptr<Ui::InputField>(
@@ -29,25 +36,21 @@ void LinkPreviewRulesBox(not_null<Ui::GenericBox*> box) {
 		st::defaultInputField,
 		Ui::InputField::Mode::MultiLine,
 		tr::ayu_LinkPreviewRulesPlaceholder(),
-		Rules::Format(AyuSettings::getInstance().linkPreviewRules())));
+		current));
 	field->setSubmitSettings(Ui::InputField::SubmitSettings::None);
 	field->setMinHeight(field->st().heightMin * 4);
 	field->setMaxHeight(field->st().heightMin * 10);
-	Ui::AddDividerText(
-		box->verticalLayout(),
-		tr::ayu_LinkPreviewRulesAbout());
+	Ui::AddDividerText(box->verticalLayout(), std::move(about));
 
-	const auto save = [=] {
-		const auto parsed = Rules::Parse(field->getLastText());
-		if (parsed.invalidLine) {
+	const auto submit = [=] {
+		if (const auto invalidLine = save(field->getLastText())) {
 			field->showError();
 			box->showToast(tr::ayu_LinkPreviewRulesInvalidLine(
 				tr::now,
 				lt_line,
-				QString::number(parsed.invalidLine)));
+				QString::number(invalidLine)));
 			return;
 		}
-		AyuSettings::getInstance().setLinkPreviewRules(parsed.rules);
 		box->closeBox();
 	};
 
@@ -55,12 +58,48 @@ void LinkPreviewRulesBox(not_null<Ui::GenericBox*> box) {
 		field->setFocusFast();
 	});
 	box->addLeftButton(tr::ayu_BoxActionReset(), [=] {
-		field->setText(Rules::Format(Rules::Defaults()));
+		field->setText(defaults);
 	});
-	box->addButton(tr::lng_settings_save(), save);
+	box->addButton(tr::lng_settings_save(), submit);
 	box->addButton(tr::lng_cancel(), [=] {
 		box->closeBox();
 	});
+}
+
+} // namespace
+
+void LinkPreviewRulesBox(not_null<Ui::GenericBox*> box) {
+	FillRulesBox(
+		box,
+		tr::ayu_LinkPreviewRules(),
+		tr::ayu_LinkPreviewRulesAbout(),
+		Rules::Format(AyuSettings::getInstance().linkPreviewRules()),
+		Rules::Format(Rules::Defaults()),
+		[](const QString &text) {
+			auto parsed = Rules::Parse(text);
+			if (!parsed.invalidLine) {
+				AyuSettings::getInstance().setLinkPreviewRules(
+					std::move(parsed.rules));
+			}
+			return parsed.invalidLine;
+		});
+}
+
+void LinkOpenRulesBox(not_null<Ui::GenericBox*> box) {
+	FillRulesBox(
+		box,
+		tr::ayu_LinkOpenRules(),
+		tr::ayu_LinkOpenRulesAbout(),
+		Rules::FormatOpen(AyuSettings::getInstance().linkOpenRules()),
+		QString(),
+		[](const QString &text) {
+			auto parsed = Rules::ParseOpen(text);
+			if (!parsed.invalidLine) {
+				AyuSettings::getInstance().setLinkOpenRules(
+					std::move(parsed.rules));
+			}
+			return parsed.invalidLine;
+		});
 }
 
 } // namespace Ui

@@ -50,6 +50,24 @@ namespace {
 	return std::nullopt;
 }
 
+[[nodiscard]] bool ValidParameter(const QString &name) {
+	static const auto kName = QRegularExpression(
+		u"\\A(?:\\*|[A-Za-z0-9_.+-]{1,64}\\*?)\\z"_q);
+	return kName.match(name).hasMatch();
+}
+
+[[nodiscard]] bool Removes(const QStringList &patterns, const QString &name) {
+	for (const auto &pattern : patterns) {
+		if ((pattern == u"*"_q)
+			|| (pattern.endsWith(u'*')
+				? name.startsWith(pattern.chopped(1))
+				: (name == pattern))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 } // namespace
 
 std::vector<Rule> Defaults() {
@@ -118,6 +136,93 @@ QString Apply(const std::vector<Rule> &rules, const QString &url) {
 		}
 	}
 	return url;
+}
+
+OpenParseResult ParseOpen(const QString &text) {
+	static const auto kSpaces = QRegularExpression(u"\\s+"_q);
+	auto result = OpenParseResult();
+	const auto lines = text.split(u'\n');
+	for (auto i = 0; i != int(lines.size()); ++i) {
+		auto parts = lines[i].split(kSpaces, Qt::SkipEmptyParts);
+		if (parts.isEmpty()) {
+			continue;
+		}
+		auto rule = OpenRule();
+		const auto from = parts.takeFirst();
+		rule.from = (from == u"*"_q) ? from : NormalizeHost(from);
+		if (!parts.isEmpty() && parts.front() == u">"_q) {
+			rule.to = (parts.size() > 1) ? NormalizeHost(parts[1]) : QString();
+			if (rule.to.isEmpty()
+				|| (rule.from == u"*"_q)
+				|| (IsWildcard(rule.to) && !IsWildcard(rule.from))) {
+				return { .invalidLine = i + 1 };
+			}
+			parts = parts.mid(2);
+		}
+		rule.parameters = parts;
+		if (rule.from.isEmpty()
+			|| (rule.to.isEmpty() && rule.parameters.isEmpty())
+			|| !ranges::all_of(rule.parameters, ValidParameter)) {
+			return { .invalidLine = i + 1 };
+		}
+		result.rules.push_back(std::move(rule));
+	}
+	return result;
+}
+
+QString FormatOpen(const std::vector<OpenRule> &rules) {
+	auto lines = QStringList();
+	lines.reserve(int(rules.size()));
+	for (const auto &rule : rules) {
+		auto parts = QStringList{ rule.from };
+		if (!rule.to.isEmpty()) {
+			parts << u">"_q << rule.to;
+		}
+		parts += rule.parameters;
+		lines.push_back(parts.join(u' '));
+	}
+	return lines.join(u'\n');
+}
+
+QString ApplyOpen(const std::vector<OpenRule> &rules, const QString &url) {
+	auto parsed = QUrl(url);
+	if (!parsed.isValid() || parsed.host().isEmpty()) {
+		return url;
+	}
+	const auto host = parsed.host().toLower();
+	auto changed = false;
+	auto parameters = QStringList();
+	for (const auto &rule : rules) {
+		const auto subdomain = (rule.from == u"*"_q)
+			? std::make_optional(QString())
+			: Subdomain(rule.from, host);
+		if (!subdomain) {
+			continue;
+		}
+		if (!changed && !rule.to.isEmpty()) {
+			parsed.setHost(IsWildcard(rule.to)
+				? (*subdomain + rule.to.mid(2))
+				: rule.to);
+			changed = true;
+		}
+		parameters += rule.parameters;
+	}
+	if (!parameters.isEmpty() && parsed.hasQuery()) {
+		const auto items = parsed.query(QUrl::FullyEncoded).split(u'&');
+		auto kept = QStringList();
+		for (const auto &item : items) {
+			const auto name = QUrl::fromPercentEncoding(
+				item.section(u'=', 0, 0).toUtf8());
+			if (!Removes(parameters, name)) {
+				kept.push_back(item);
+			}
+		}
+		if (kept.size() != items.size()) {
+			parsed.setQuery(kept.isEmpty() ? QString() : kept.join(u'&'));
+			changed = true;
+		}
+	}
+	return changed ? parsed.toString() : url;
 }
 
 } // namespace AyuFeatures::LinkPreviewRules

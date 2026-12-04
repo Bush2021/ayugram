@@ -9729,6 +9729,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_FetchMissingMusicCoversDescription" = "When enabled, tracks without Telegram-provided artwork send their title and performer to Apple's iTunes Search service. Apple may receive your IP address and request metadata.";
 "ayu_SendUsageStatistics" = "Send Usage Statistics";
 "ayu_SendUsageStatisticsDescription" = "Time spent on channel posts, opened links and media, and music listening time. Telegram uses them for recommendations.";
+"ayu_DisableAutoLoginToken" = "Don't Sign In to Telegram Sites";
+"ayu_DisableAutoLoginTokenDescription" = "Links to Telegram's own websites open without the login token Telegram adds to them, so you stay signed out there.";
+"ayu_DisableGlobalSearch" = "Disable Global Search";
+"ayu_DisableGlobalSearchDescription" = "Chat list search stops asking Telegram for public chats and channels that match what you type.";
 "ayu_OpenAiTranslationSettings" = "OpenAI Settings";
 "ayu_OpenAiTranslationModel" = "Model";
 "ayu_OpenAiTranslationApiUrl" = "API URL";
@@ -9747,6 +9751,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_LinkPreviewRulesPlaceholder" = "One rule per line";
 "ayu_LinkPreviewRulesAbout" = "Each line holds a domain and the domain that builds its preview, for example x.com fixupx.com. A rule also covers the www. address. Start a domain with *. to cover its subdomains, and start the replacement with *. to keep them. Messages keep the original link.";
 "ayu_LinkPreviewRulesInvalidLine" = "Line {line} is not a valid rule.";
+"ayu_LinkOpenRules" = "Link Opening Rules";
+"ayu_LinkOpenRulesAbout" = "Each line starts with a domain, followed by the parameters to remove from its links, for example youtube.com si. Write * to remove all of them. To open another domain instead, write > and that domain right after the first one, for example reddit.com > old.reddit.com. A rule also covers the www. address. Start a domain with *. to cover its subdomains, or write * alone to cover every site. End a parameter with * to match every name that starts with it, for example utm_*.";
+"ayu_LinkOpenDescription" = "Applies to links you open in the browser. Messages keep the original link.";
 "ayu_SettingsBackupExport" = "Export Settings";
 "ayu_SettingsBackupImport" = "Import Settings";
 "ayu_SettingsBackupExportButton" = "Export";

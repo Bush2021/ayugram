@@ -23,6 +23,19 @@ struct ParseResult {
 	int invalidLine = 0;
 };
 
+struct OpenRule {
+	QString from;
+	QString to;
+	QStringList parameters;
+
+	friend inline bool operator==(const OpenRule &, const OpenRule &) = default;
+};
+
+struct OpenParseResult {
+	std::vector<OpenRule> rules;
+	int invalidLine = 0;
+};
+
 [[nodiscard]] std::vector<Rule> Defaults();
 [[nodiscard]] std::optional<Rule> MakeRule(
 	const QString &from,
@@ -30,5 +43,11 @@ struct ParseResult {
 [[nodiscard]] ParseResult Parse(const QString &text);
 [[nodiscard]] QString Format(const std::vector<Rule> &rules);
 [[nodiscard]] QString Apply(const std::vector<Rule> &rules, const QString &url);
+
+[[nodiscard]] OpenParseResult ParseOpen(const QString &text);
+[[nodiscard]] QString FormatOpen(const std::vector<OpenRule> &rules);
+[[nodiscard]] QString ApplyOpen(
+	const std::vector<OpenRule> &rules,
+	const QString &url);
 
 } // namespace AyuFeatures::LinkPreviewRules
