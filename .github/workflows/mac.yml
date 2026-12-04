@@ -67,15 +67,11 @@ jobs:
           path: |
             Libraries
             ThirdParty
-          key: ${{ runner.OS }}-libs-arm64-${{ hashFiles(format('{0}/{1}', env.REPO_NAME, env.PREPARE_PATH)) }}
-          restore-keys: |
-            ${{ runner.OS }}-libs-arm64-
-            ${{ runner.OS }}-libs-
+          key: ${{ runner.OS }}-libs-${{ hashFiles(format('{0}/{1}', env.REPO_NAME, env.PREPARE_PATH)) }}
+          restore-keys: ${{ runner.OS }}-libs-
 
       - name: Libraries.
         run: |
-          # The app is built for arm64 only, so skip the x86_64 slice where one flag sets it.
-          sed -i '' 's/x86_64;arm64/arm64/g' "$REPO_NAME/$PREPARE_PATH"
           ./$REPO_NAME/Telegram/build/prepare/mac.sh silent
 
       - name: Free up some disk space.
