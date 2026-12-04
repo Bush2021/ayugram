@@ -1142,7 +1142,7 @@ void PeerListRow::paintDisabledCheckUserpic(
 	}
 
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(userpicBorderPen);
 		p.setBrush(Qt::NoBrush);

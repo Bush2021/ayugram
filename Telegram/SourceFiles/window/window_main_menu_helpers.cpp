@@ -26,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/wrap/slide_wrap.h"
-#include "ui/new_badges.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
@@ -363,10 +362,6 @@ void SetupMenuBots(
 					(*menu)->popup(QCursor::pos());
 				}
 			}, button->lifetime());
-
-			if (bots->showMainMenuNewBadge(bot)) {
-				Ui::NewBadge::AddToRight(button);
-			}
 		}
 		wrap->resizeToWidth(width);
 	}, wrap->lifetime());

@@ -716,7 +716,9 @@ void MainMenu::setupMenu() {
 	const auto addBadgedAction = [&](
 			rpl::producer<QString> text,
 			IconDescriptor &&descriptor,
-			rpl::producer<bool> shown) {
+			rpl::producer<bool> shown,
+			QDate firstPublicReleaseDateWithBadge,
+			int badgeExtraDays = 0) {
 		const auto result = _menu->add(
 			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 				_menu,
@@ -728,7 +730,9 @@ void MainMenu::setupMenu() {
 		Ui::NewBadge::AddAfterButtonText(
 			result->entity(),
 			std::move(text),
-			st::mainMenuButton);
+			st::mainMenuButton,
+			firstPublicReleaseDateWithBadge,
+			badgeExtraDays);
 		result->toggleOn(std::move(shown));
 		result->finishAnimating();
 		return result->entity();
@@ -810,7 +814,9 @@ void MainMenu::setupMenu() {
 			session->appConfig().value(
 			) | rpl::map([=] {
 				return session->appConfig().walletAvailable();
-			}) | rpl::distinct_until_changed()
+			}) | rpl::distinct_until_changed(),
+			QDate(2026, 10, 9),
+			14
 		)->setClickedCallback([=] {
 			controller->window().hideSettingsAndLayer();
 			Wallet::ShowWallet(session);
@@ -818,7 +824,8 @@ void MainMenu::setupMenu() {
 		addBadgedAction(
 			tr::lng_menu_news(),
 			{ &st::menuIconNews },
-			Api::NewsAvailableValue(session)
+			Api::NewsAvailableValue(session),
+			QDate(2026, 12, 3)
 		)->setClickedCallback([=] {
 			controller->window().hideSettingsAndLayer();
 			controller->openNews();
