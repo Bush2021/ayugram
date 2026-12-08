@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/round_area_with_shadow.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace Data {
 struct Reaction;
 struct ReactionId;
@@ -105,6 +107,7 @@ public:
 	void setExpandDown(bool expandDown);
 	void setLowersAfterAppearance(bool low);
 	void initGeometry(int innerTop);
+	[[nodiscard]] int collapsedTopInParent() const;
 	void beforeDestroy();
 
 	void setOpaqueHeightExpand(int expand, Fn<void(int)> apply);
@@ -160,7 +163,7 @@ private:
 
 	void paintAppearing(QPainter &p);
 	void paintCollapsed(QPainter &p);
-	void paintExpanding(Painter &p, float64 progress);
+	void paintExpanding(QPainter &p, float64 progress);
 	void paintExpandingBg(QPainter &p, const ExpandingRects &rects);
 	void paintFadingExpandIcon(QPainter &p, float64 progress);
 	void paintExpanded(QPainter &p);
@@ -264,7 +267,7 @@ AttachSelectorResult AttachSelectorToMenu(
 	not_null<HistoryItem*> item,
 	Fn<void(ChosenReaction)> chosen,
 	TextWithEntities about,
-	IconFactory iconFactory = nullptr);
+	std::optional<int> *collapsedTop = nullptr);
 
 [[nodiscard]] auto AttachSelectorToMenu(
 	not_null<Ui::PopupMenu*> menu,

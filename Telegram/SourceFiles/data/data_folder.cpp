@@ -243,7 +243,7 @@ void Folder::chatListPreloadData() {
 }
 
 void Folder::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const {
 	paintUserpic(
@@ -253,12 +253,12 @@ void Folder::paintUserpic(
 		context.st->photoSize);
 }
 
-void Folder::paintUserpic(Painter &p, int x, int y, int size) const {
+void Folder::paintUserpic(QPainter &p, int x, int y, int size) const {
 	paintUserpic(p, x, y, size, nullptr, nullptr);
 }
 
 void Folder::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int size,
@@ -268,7 +268,7 @@ void Folder::paintUserpic(
 }
 
 void Folder::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int size,

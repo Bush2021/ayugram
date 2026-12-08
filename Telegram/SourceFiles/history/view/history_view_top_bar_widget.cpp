@@ -577,7 +577,7 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	updateConnectingState();
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto selectedButtonsTop = countSelectedButtonsTop(
 		_selectedShown.value(showSelectedActions() ? 1. : 0.));
@@ -593,7 +593,7 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void TopBarWidget::paintTopBar(Painter &p) {
+void TopBarWidget::paintTopBar(QPainter &p) {
 	if (!_activeChat.key || _narrowRatio == 1.) {
 		return;
 	}
@@ -611,11 +611,12 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		const auto text = _chooseForReportReason->optionText;
 		p.setPen(st::dialogsNameFg);
 		p.setFont(st::semiboldFont);
-		p.drawTextLeft(nameleft, nametop, width(), text);
+		Ui::DrawTextLeft(p, nameleft, nametop, width(), text);
 
 		p.setFont(st::dialogsTextFont);
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			nameleft,
 			statustop,
 			width(),
@@ -649,7 +650,12 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				st::historyStatusFgTyping,
 				now)) {
 			p.setPen(st::historyStatusFg);
-			p.drawTextLeft(nameleft, statustop, width(), _customTitleText);
+			Ui::DrawTextLeft(
+				p,
+				nameleft,
+				statustop,
+				width(),
+				_customTitleText);
 		}
 	} else if (folder
 		|| (peer
@@ -685,7 +691,8 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			p.setOpacity(opacity);
 			p.setPen(st::dialogsNameFg);
 			p.setFont(st::historySavedFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				nameleft,
 				(height() - st::historySavedFont->height) / 2,
 				width(),
@@ -695,7 +702,8 @@ void TopBarWidget::paintTopBar(Painter &p) {
 	} else if (_activeChat.section == Section::Replies) {
 		p.setPen(st::dialogsNameFg);
 		p.setFont(st::semiboldFont);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			nameleft,
 			nametop,
 			width(),
@@ -806,7 +814,7 @@ PeerData *TopBarWidget::titleNamePeer() const {
 }
 
 bool TopBarWidget::paintSendAction(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int availableWidth,
@@ -838,7 +846,7 @@ bool TopBarWidget::paintSendAction(
 }
 
 bool TopBarWidget::paintConnectingState(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth) {
@@ -856,12 +864,17 @@ bool TopBarWidget::paintConnectingState(
 		+ st::topBarConnectingAnimation.size.width()
 		+ st::topBarConnectingSkip;
 	p.setPen(st::historyStatusFg);
-	p.drawTextLeft(left, top, outerWidth, tr::lng_status_connecting(tr::now));
+	Ui::DrawTextLeft(
+		p,
+		left,
+		top,
+		outerWidth,
+		tr::lng_status_connecting(tr::now));
 	return true;
 }
 
 void TopBarWidget::paintStatus(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int availableWidth,
@@ -870,7 +883,7 @@ void TopBarWidget::paintStatus(
 	const auto section = _activeChat.section;
 	if (section == Section::Replies || section == Section::SavedSublist) {
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(left, top, outerWidth, _customTitleText);
+		Ui::DrawTextLeft(p, left, top, outerWidth, _customTitleText);
 	} else {
 		p.setPen(_titlePeerTextOnline
 			? st::historyStatusFgActive

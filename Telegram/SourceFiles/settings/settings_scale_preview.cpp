@@ -69,14 +69,14 @@ private:
 	void toggleFilter();
 	void update();
 
-	void paint(Painter &p, QRect clip);
-	void paintLayer(Painter &p, QRect clip);
-	void paintInner(Painter &p, QRect clip);
-	void paintUserpic(Painter &p, QRect clip);
-	void paintBubble(Painter &p, QRect clip);
-	void paintContent(Painter &p, QRect clip);
-	void paintReply(Painter &p, QRect clip);
-	void paintMessage(Painter &p, QRect clip);
+	void paint(QPainter &p, QRect clip);
+	void paintLayer(QPainter &p, QRect clip);
+	void paintInner(QPainter &p, QRect clip);
+	void paintUserpic(QPainter &p, QRect clip);
+	void paintBubble(QPainter &p, QRect clip);
+	void paintContent(QPainter &p, QRect clip);
+	void paintReply(QPainter &p, QRect clip);
+	void paintMessage(QPainter &p, QRect clip);
 
 	void validateUserpicCache();
 	void validateBubbleCache();
@@ -291,7 +291,7 @@ void Preview::init() {
 
 	_widget.paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		auto p = Painter(&_widget);
+		auto p = QPainter(&_widget);
 		paint(p, clip);
 	}, _widget.lifetime());
 
@@ -573,7 +573,7 @@ void Preview::updateOuterPosition(int globalX) {
 	}
 }
 
-void Preview::paint(Painter &p, QRect clip) {
+void Preview::paint(QPainter &p, QRect clip) {
 	//p.setCompositionMode(QPainter::CompositionMode_Source);
 	//p.fillRect(clip, Qt::transparent);
 	//p.setCompositionMode(QPainter::CompositionMode_SourceOver);
@@ -583,7 +583,7 @@ void Preview::paint(Painter &p, QRect clip) {
 		return;
 	}
 	const auto local = outer.translated(-_outer.topLeft());
-	auto q = Painter(&_layer);
+	auto q = QPainter(&_layer);
 	q.setClipRect(local);
 	paintLayer(q, local);
 	q.end();
@@ -604,7 +604,7 @@ void Preview::paint(Painter &p, QRect clip) {
 	p.drawImage(_outer.topLeft(), _layer);
 }
 
-void Preview::paintLayer(Painter &p, QRect clip) {
+void Preview::paintLayer(QPainter &p, QRect clip) {
 	p.setCompositionMode(QPainter::CompositionMode_Source);
 	validateShadowCache();
 	Ui::Shadow::paint(
@@ -620,7 +620,7 @@ void Preview::paintLayer(Painter &p, QRect clip) {
 		return;
 	}
 	const auto local = inner.translated(-_inner.topLeft());
-	auto q = Painter(&_canvas);
+	auto q = QPainter(&_canvas);
 	q.setClipRect(local);
 	paintInner(q, local);
 	q.end();
@@ -630,7 +630,7 @@ void Preview::paintLayer(Painter &p, QRect clip) {
 	p.drawImage(_inner.topLeft(), _canvas);
 }
 
-void Preview::paintInner(Painter &p, QRect clip) {
+void Preview::paintInner(QPainter &p, QRect clip) {
 	Window::SectionWidget::PaintBackground(
 		p,
 		&_theme,
@@ -643,7 +643,7 @@ void Preview::paintInner(Painter &p, QRect clip) {
 	paintBubble(p, clip.translated(-_bubble.topLeft()));
 }
 
-void Preview::paintUserpic(Painter &p, QRect clip) {
+void Preview::paintUserpic(QPainter &p, QRect clip) {
 	if (clip.intersected(_userpic).isEmpty()) {
 		return;
 	}
@@ -651,7 +651,7 @@ void Preview::paintUserpic(Painter &p, QRect clip) {
 	p.drawImage(_userpic.topLeft(), _userpicImage);
 }
 
-void Preview::paintBubble(Painter &p, QRect clip) {
+void Preview::paintBubble(QPainter &p, QRect clip) {
 	validateBubbleCache();
 	const auto bubble = QRect(QPoint(), _bubble.size());
 	const auto cornerShadow = _bubbleShadowBottomRight.size()
@@ -680,7 +680,7 @@ void Preview::paintBubble(Painter &p, QRect clip) {
 	paintContent(p, local);
 }
 
-void Preview::paintContent(Painter &p, QRect clip) {
+void Preview::paintContent(QPainter &p, QRect clip) {
 	paintReply(p, clip);
 
 	const auto message = clip.intersected(_message);
@@ -693,7 +693,7 @@ void Preview::paintContent(Painter &p, QRect clip) {
 	paintMessage(p, local);
 }
 
-void Preview::paintReply(Painter &p, QRect clip) {
+void Preview::paintReply(QPainter &p, QRect clip) {
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
@@ -738,7 +738,7 @@ void Preview::paintReply(Painter &p, QRect clip) {
 		_content.width());
 }
 
-void Preview::paintMessage(Painter &p, QRect clip) {
+void Preview::paintMessage(QPainter &p, QRect clip) {
 	p.setPen(st::historyTextInFg);
 	_messageText.drawLeftElided(
 		p,

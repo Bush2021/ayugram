@@ -33,11 +33,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/integration.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QPainter>
 #include <QCoreApplication>
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -469,6 +469,10 @@ void Selector::setLowersAfterAppearance(bool low) {
 	_lowersAfterAppearance = low;
 }
 
+int Selector::collapsedTopInParent() const {
+	return y() + _outer.top() + marginsForShadow().top();
+}
+
 void Selector::initGeometry(int innerTop) {
 	const auto margins = marginsForShadow();
 	const auto parent = parentWidget()->rect();
@@ -695,7 +699,7 @@ void Selector::paintCollapsed(QPainter &p) {
 		false);
 }
 
-void Selector::paintExpanding(Painter &p, float64 progress) {
+void Selector::paintExpanding(QPainter &p, float64 progress) {
 	const auto rects = updateExpandingRects(progress);
 	paintExpandingBg(p, rects);
 	progress /= kFullDuration;
@@ -865,7 +869,7 @@ void Selector::paintBubble(QPainter &p, int innerWidth) {
 }
 
 void Selector::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	if (_strip && _appearing && _useTransparency) {
 		paintAppearing(p);
 	} else if (_strip && !_expanded) {
@@ -1397,7 +1401,7 @@ AttachSelectorResult AttachSelectorToMenu(
 		not_null<HistoryItem*> item,
 		Fn<void(ChosenReaction)> chosen,
 		TextWithEntities about,
-		IconFactory iconFactory) {
+		std::optional<int> *collapsedTop) {
 	const auto &settings = AyuSettings::getInstance();
 	if (!AyuUi::needToShowItem(settings.showReactionsPanelInContextMenu())) {
 		return AttachSelectorResult::Skipped;
@@ -1416,8 +1420,7 @@ AttachSelectorResult AttachSelectorToMenu(
 		st::reactPanelEmojiPan,
 		controller->uiShow(),
 		Data::LookupPossibleReactions(item, true),
-		std::move(about),
-		std::move(iconFactory));
+		std::move(about));
 	if (!result) {
 		return result.error();
 	}
@@ -1446,6 +1449,9 @@ AttachSelectorResult AttachSelectorToMenu(
 		}
 	});
 
+	if (collapsedTop) {
+		*collapsedTop = selector->collapsedTopInParent();
+	}
 	return AttachSelectorResult::Attached;
 }
 

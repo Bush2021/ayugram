@@ -399,7 +399,7 @@ void BasicRow::paintRipple(
 }
 
 void BasicRow::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,
@@ -528,7 +528,7 @@ void Row::PaintCornerBadgeFrame(
 		bool hidden) {
 	data->frame.fill(Qt::transparent);
 
-	Painter q(&data->frame);
+	auto q = QPainter(&data->frame);
 	q.translate(framePadding, framePadding);
 	auto hq = std::optional<PainterHighQualityEnabler>();
 	const auto photoSize = context.st->photoSize;
@@ -717,7 +717,7 @@ void Row::PaintCornerBadgeFrame(
 }
 
 void Row::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,

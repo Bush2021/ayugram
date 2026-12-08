@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/ephemeral_messages.h"
 #include "data/components/welcome_messages.h"
 #include "data/stickers/data_stickers.h"
+#include "data/stickers/data_stickers_settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h" // ChannelData::addsSignature.
 #include "data/data_document.h"
@@ -255,6 +256,9 @@ void SendExistingMedia(
 
 	auto flags = NewMessageFlags(peer);
 	auto sendFlags = MTPmessages_SendMedia::Flags(0);
+	if (action.options.fromStickerSet && Data::DynamicPackOrder()) {
+		sendFlags |= MTPmessages_SendMedia::Flag::f_update_stickersets_order;
+	}
 	if (welcomeTemplate) {
 		flags &= ~MessageFlag::Outgoing;
 		flags |= MessageFlag::FakeHistoryItem;
@@ -320,7 +324,6 @@ void SendExistingMedia(
 		auto &welcome = session->welcomeMessages();
 		welcome.appendSending(item);
 		welcome.sendMedia(item, inputMedia(), origin, inputMedia);
-		api->finishForwarding(action);
 		return;
 	}
 

@@ -19,10 +19,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/buttons.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 
 #include "styles/style_info.h"
+
+#include <QtGui/QPainter>
 
 // AyuGram includes
 #include "styles/style_ayu_icons.h"
@@ -159,12 +160,12 @@ void Badge::setContent(Content content) {
 				};
 				if (!_emojiStatusPanel
 					|| !_emojiStatusPanel->paintBadgeFrame(check)) {
-					Painter p(check);
+					auto p = QPainter(check);
 					_emojiStatus->paint(p, args);
 				}
 			}
 			if (icon) {
-				auto p = Painter(check);
+				auto p = QPainter(check);
 				if (_overrideSt && !iconForeground) {
 					icon->paint(
 						p,
@@ -205,7 +206,7 @@ void Badge::setContent(Content content) {
 			size.height() + 2 * skip);
 		_view->paintRequest(
 		) | rpl::on_next([=, badge = _view.data()]{
-			Painter p(badge);
+			auto p = QPainter(badge);
 			Ui::DrawTextBadge(
 				type,
 				p,
@@ -229,7 +230,7 @@ void Badge::setContent(Content content) {
 			icon->height());
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
-			Painter p(check);
+			QPainter p(check);
 			if (_overrideSt) {
 				icon->paint(p, skip, 0, check->width(), _overrideSt->premiumFg->c);
 			} else {

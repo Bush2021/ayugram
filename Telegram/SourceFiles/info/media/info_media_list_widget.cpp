@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "base/weak_ptr.h"
 #include "boxes/delete_messages_box.h"
-#include "boxes/peer_list_controllers.h"
 #include "boxes/sticker_set_box.h" // StickerPremiumMark
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -1330,7 +1329,7 @@ bool ListWidget::eventHook(QEvent *e) {
 }
 
 void ListWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (_zoom->paint(p)) {
 		return;

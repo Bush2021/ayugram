@@ -260,7 +260,9 @@ def include_blocks(source, root, line_starts, line_at):
         block = []
         for node in pending.pop().named_children:
             path = node.child_by_field_name("path") if node.type == "preproc_include" else None
-            if path is not None and path.type == "string_literal":
+            if path is not None and (path.type == "string_literal"
+                    or path.type == "system_lib_string"
+                    and re.match(rb"<(?:Qt[A-Za-z0-9]+/|Q[A-Z]\w*>)", path.text)):
                 start = line_starts[line_at(node.start_byte) - 1]
                 end = node.end_byte
                 line = source[start:end]
@@ -288,10 +290,12 @@ def include_sort_key(name):
 def include_edits(source, root, path, line_starts, line_at):
     own = os.fsencode(Path(path).with_suffix(".h").as_posix()) if path else None
     for block in include_blocks(source, root, line_starts, line_at):
-        groups = [[], [], []]
+        groups = [[], [], [], []]
         for _, _, name, line in block:
             header = name[1:-1]
-            if own is not None and (own == header or own.endswith(b"/" + header)):
+            if name.startswith(b"<"):
+                group = 3
+            elif own is not None and (own == header or own.endswith(b"/" + header)):
                 group = 0
             elif name.startswith(b'"styles/style_'):
                 group = 2
@@ -1026,9 +1030,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             node = node.parent
         previous = node.prev_named_sibling
         if previous is not None and previous.type == "comment":
-            if previous.start_point.row == previous.end_point.row:
+            comment_line = line_at(previous.start_byte)
+            if comment_line == line_at(previous.end_byte):
                 before = previous.prev_named_sibling
-                if before and before.end_point.row == previous.start_point.row:
+                if before and line_at(before.end_byte) == comment_line:
                     previous = before
         if previous is None or previous.type not in (
                 "declaration", "alias_declaration", "type_definition",

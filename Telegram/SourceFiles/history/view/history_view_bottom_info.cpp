@@ -31,11 +31,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_credits.h"
+
+#include <QtGui/QPainter>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -271,7 +272,7 @@ bool BottomInfo::isSignedAuthorElided() const {
 }
 
 void BottomInfo::paint(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		int outerWidth,
 		bool unread,
@@ -308,12 +309,17 @@ void BottomInfo::paint(
 
 	const auto authorEditedWidth = _authorEditedDate.maxWidth();
 	right -= authorEditedWidth;
-	_authorEditedDate.drawLeft(
+	_authorEditedDate.draw(
 		p,
-		right,
-		position.y(),
-		authorEditedWidth,
-		outerWidth);
+		{
+			.position = style::rtlpoint(
+				right,
+				position.y(),
+				outerWidth - authorEditedWidth),
+			.availableWidth = authorEditedWidth,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 
 	if (_data.flags & Data::Flag::Silent) {
 		const auto &icon = inverted
@@ -352,7 +358,17 @@ void BottomInfo::paint(
 	if (!_views.isEmpty()) {
 		const auto viewsWidth = _views.maxWidth();
 		right -= st::historyViewsSpace + viewsWidth;
-		_views.drawLeft(p, right, position.y(), viewsWidth, outerWidth);
+		_views.draw(
+			p,
+			{
+				.position = style::rtlpoint(
+					right,
+					position.y(),
+					outerWidth - viewsWidth),
+				.availableWidth = viewsWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 
 		const auto &icon = inverted
 			? st->historyViewsInvertedIcon()
@@ -367,7 +383,17 @@ void BottomInfo::paint(
 	if (!_replies.isEmpty()) {
 		const auto repliesWidth = _replies.maxWidth();
 		right -= st::historyViewsSpace + repliesWidth;
-		_replies.drawLeft(p, right, position.y(), repliesWidth, outerWidth);
+		_replies.draw(
+			p,
+			{
+				.position = style::rtlpoint(
+					right,
+					position.y(),
+					outerWidth - repliesWidth),
+				.availableWidth = repliesWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 
 		const auto &icon = inverted
 			? st->historyRepliesInvertedIcon()
@@ -405,7 +431,7 @@ void BottomInfo::paint(
 }
 
 void BottomInfo::paintEffect(
-		Painter &p,
+		QPainter &p,
 		QPoint origin,
 		int left,
 		int top,

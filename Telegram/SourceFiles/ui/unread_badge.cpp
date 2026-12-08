@@ -230,7 +230,7 @@ QSize TextBadgeSize(TextBadgeType type) {
 }
 
 void DrawTextBadge(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		int outerWidth,
 		const style::color &color,
@@ -253,7 +253,8 @@ void DrawTextBadge(
 			Qt::AlignCenter,
 			phrase);
 	} else {
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			rect.x() + st::dialogsScamPadding.left(),
 			rect.y() + st::dialogsScamPadding.top(),
 			outerWidth,
@@ -264,7 +265,7 @@ void DrawTextBadge(
 
 void DrawTextBadge(
 		TextBadgeType type,
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		int outerWidth,
 		const style::color &color) {
@@ -282,7 +283,7 @@ PeerBadge::PeerBadge() = default;
 
 PeerBadge::~PeerBadge() = default;
 
-int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
+int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 	Expects(descriptor.customEmojiRepaint != nullptr);
 
 	const auto &settings = AyuSettings::getInstance();
@@ -413,7 +414,7 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 }
 
 int PeerBadge::drawTextBadge(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor,
 		TextBadgeType type) {
 	const auto phrase = TextBadgeText(type);
@@ -445,7 +446,7 @@ int PeerBadge::drawTextBadge(
 	return st::dialogsScamSkip + width;
 }
 
-int PeerBadge::drawVerifyCheck(Painter &p, const Descriptor &descriptor) {
+int PeerBadge::drawVerifyCheck(QPainter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.verified->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;
@@ -458,7 +459,7 @@ int PeerBadge::drawVerifyCheck(Painter &p, const Descriptor &descriptor) {
 }
 
 int PeerBadge::drawPremiumEmojiStatus(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor) {
 	const auto peer = descriptor.peer;
 	const auto id = peer->emojiStatusId();
@@ -501,7 +502,7 @@ int PeerBadge::drawPremiumEmojiStatus(
 }
 
 int PeerBadge::drawExteraCustom(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor) {
 	const auto peer = descriptor.peer;
 	const auto id = getCustomBadge(getBareID(peer)).emojiStatusId;
@@ -537,7 +538,7 @@ int PeerBadge::drawExteraCustom(
 	return iconw - 4 * _exteraCustomStatus->skip;
 }
 
-int PeerBadge::drawPremiumStar(Painter &p, const Descriptor &descriptor) {
+int PeerBadge::drawPremiumStar(QPainter &p, const Descriptor &descriptor) {
 	const auto rectForName = descriptor.rectForName;
 	const auto iconw = descriptor.premium->width();
 	const auto iconx = rectForName.x()
@@ -548,7 +549,7 @@ int PeerBadge::drawPremiumStar(Painter &p, const Descriptor &descriptor) {
 	return iconw;
 }
 
-int PeerBadge::drawExteraOfficial(Painter &p, const Descriptor &descriptor) {
+int PeerBadge::drawExteraOfficial(QPainter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.exteraOfficial->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;
@@ -560,7 +561,7 @@ int PeerBadge::drawExteraOfficial(Painter &p, const Descriptor &descriptor) {
 	return iconw;
 }
 
-int PeerBadge::drawExteraSupporter(Painter &p, const Descriptor &descriptor) {
+int PeerBadge::drawExteraSupporter(QPainter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.exteraSupporter->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;

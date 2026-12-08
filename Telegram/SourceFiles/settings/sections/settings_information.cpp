@@ -901,7 +901,7 @@ void SetupAccountsWrap(
 
 	state->userpic.paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(&state->userpic);
+		auto p = QPainter(&state->userpic);
 		const auto size = st::mainMenuAccountSize;
 		const auto line = st::mainMenuAccountLine;
 		const auto skip = 2 * line + st::lineWidth;
@@ -1565,7 +1565,7 @@ not_null<Ui::RpWidget*> CreateUnread(
 
 	state->widget.paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(&state->widget);
+		auto p = QPainter(&state->widget);
 		Ui::PaintUnreadBadge(
 			p,
 			state->string,

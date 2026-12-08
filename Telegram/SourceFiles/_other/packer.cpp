@@ -525,6 +525,7 @@ int EmbedV2Signatures() {
 		return -1;
 	}
 
+	const auto payload = envelope->payload();
 	const auto result = BuildV2Envelope(
 		envelope->channel,
 		envelope->target,
@@ -533,7 +534,7 @@ int EmbedV2Signatures() {
 		envelope->manifest,
 		envelope->manifestSignature,
 		signatures,
-		envelope->payload);
+		QByteArray::fromRawData(payload.data(), int(payload.size())));
 	const auto name = V2UnsignedFile.left(
 		V2UnsignedFile.size() - int(strlen(".unsigned")));
 	if (!VerifyPackedV2(result, *keys, envelope->channel, envelope->target)
@@ -892,7 +893,10 @@ int main(int argc, char *argv[])
 
 	stream = LZMA_STREAM_INIT;
 
-	ret = lzma_stream_decoder(&stream, UINT64_MAX, LZMA_CONCATENATED);
+	ret = lzma_stream_decoder(
+		&stream,
+		std::numeric_limits<uint64_t>::max(),
+		LZMA_CONCATENATED);
 	if (ret != LZMA_OK) {
 		const char *msg;
 		switch (ret) {
