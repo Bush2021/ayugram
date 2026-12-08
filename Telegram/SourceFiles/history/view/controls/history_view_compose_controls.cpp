@@ -5312,6 +5312,7 @@ bool ComposeControls::canReplyToForward() const {
 	return _replyToForwardRequests.has_consumers()
 		&& _history
 		&& !_history->peer->isSecretChat()
+		&& !_history->peer->isBroadcast()
 		&& !shownRichMessage()
 		&& !showStopButton()
 		&& !_voiceRecordBar->isListenState()

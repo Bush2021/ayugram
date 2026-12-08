@@ -3478,7 +3478,7 @@ void InnerWidget::setPressed(
 					}
 				}
 			}
-			const auto history = pressedTopicJump
+			const auto history = (pressed && pressedTopicJump)
 				? pressed->history()
 				: nullptr;
 			const auto item = history ? history->chatListMessage() : nullptr;

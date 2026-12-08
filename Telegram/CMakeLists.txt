@@ -863,6 +863,8 @@ PRIVATE
     chat_helpers/emoji_keywords.h
     chat_helpers/emoji_list_widget.cpp
     chat_helpers/emoji_list_widget.h
+    chat_helpers/emoji_list_widget_keyboard.cpp
+    chat_helpers/emoji_list_widget_keyboard.h
     chat_helpers/emoji_pack_source.cpp
     chat_helpers/emoji_pack_source.h
     chat_helpers/emoji_picker_overlay.cpp
@@ -1293,6 +1295,8 @@ PRIVATE
     editor/editor_link_box.h
     editor/editor_message_render.cpp
     editor/editor_message_render.h
+    editor/editor_message_media.cpp
+    editor/editor_message_media.h
     editor/editor_message_source.cpp
     editor/editor_message_source.h
     editor/editor_message_video.cpp
@@ -1508,6 +1512,8 @@ PRIVATE
     history/view/reactions/history_view_reactions_list.h
     history/view/reactions/history_view_reactions_selector.cpp
     history/view/reactions/history_view_reactions_selector.h
+    history/view/reactions/history_view_reactions_selector_keyboard.cpp
+    history/view/reactions/history_view_reactions_selector_keyboard.h
     history/view/reactions/history_view_reactions_strip.cpp
     history/view/reactions/history_view_reactions_strip.h
     history/view/reactions/history_view_reactions_tabs.cpp
@@ -2447,6 +2453,8 @@ PRIVATE
     settings/settings_faq_suggestions.h
     settings/settings_builder.cpp
     settings/settings_builder.h
+    settings/sections/settings_notification_accounts.cpp
+    settings/sections/settings_notification_accounts.h
     settings/sections/settings_notifications.cpp
     settings/sections/settings_notifications.h
     settings/sections/settings_privacy_security.cpp
