@@ -223,12 +223,14 @@ VoiceLiveText::VoiceLiveText(
 	not_null<Speech::Recognizer*> recognizer,
 	not_null<VoiceRecordButton*> level,
 	Fn<void()> settings,
-	Fn<void(QString)> send)
+	Fn<void(QString)> send,
+	bool allowAiRewrite)
 : RpWidget(parent)
 , _show(std::move(show))
 , _st(st)
 , _recognizer(recognizer)
 , _submit(std::move(send))
+, _allowAiRewrite(allowAiRewrite)
 , _settings(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
 	this,
 	object_ptr<Ui::IconButton>(this, st.live.settings),
@@ -850,8 +852,8 @@ void VoiceLiveText::toggleRow(bool starting) {
 	};
 	toggle(_language, !_paused, instant);
 	toggle(_send, !_paused && has, fade);
-	toggle(_enhance, enhance, instant);
-	toggle(_styles, enhance, instant);
+	toggle(_enhance, enhance && _allowAiRewrite, instant);
+	toggle(_styles, enhance && _allowAiRewrite, instant);
 	toggle(
 		_fieldSend,
 		_paused && has && !loadingShown(),
@@ -1146,7 +1148,7 @@ void VoiceLiveText::startEditing(QPoint point) {
 }
 
 void VoiceLiveText::showStyles() {
-	if (_menu || _styling || !_paused) {
+	if (!_allowAiRewrite || _menu || _styling || !_paused) {
 		return;
 	}
 	_menu = base::make_unique_q<Ui::PopupMenu>(this, _st.live.menu);
@@ -1199,7 +1201,7 @@ void VoiceLiveText::showStylesBox() {
 
 void VoiceLiveText::applyStyle(const Data::AiComposeTone *tone) {
 	const auto source = _original.value_or(_shown);
-	if (_styling || !_paused || source.trimmed().isEmpty()) {
+	if (!_allowAiRewrite || _styling || !_paused || source.trimmed().isEmpty()) {
 		return;
 	}
 	_field = nullptr;

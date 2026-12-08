@@ -381,6 +381,13 @@ void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
 	}).handleAllErrors().send();
 }
 
+void NewsFeed::resetAds() {
+	if (_adsRequestId) {
+		_api.request(base::take(_adsRequestId)).cancel();
+	}
+	_adsFinished = false;
+}
+
 bool NewsFeed::loading() const {
 	return _requestId != 0;
 }

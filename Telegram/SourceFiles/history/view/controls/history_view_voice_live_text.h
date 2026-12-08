@@ -70,7 +70,8 @@ public:
 		not_null<Speech::Recognizer*> recognizer,
 		not_null<VoiceRecordButton*> level,
 		Fn<void()> settings,
-		Fn<void(QString)> send);
+		Fn<void(QString)> send,
+		bool allowAiRewrite);
 	~VoiceLiveText();
 
 	void place(QRect bar, int trailing);
@@ -137,6 +138,7 @@ private:
 	const style::RecordBar &_st;
 	const not_null<Speech::Recognizer*> _recognizer;
 	const Fn<void(QString)> _submit;
+	const bool _allowAiRewrite;
 	const not_null<Ui::FadeWrap<Ui::IconButton>*> _settings;
 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _language;
 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _send;

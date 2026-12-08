@@ -5780,6 +5780,9 @@ bool ComposeControls::updateLikeShown() {
 }
 
 void ComposeControls::showAiComposeBox() {
+	if (!_history || _history->peer->isSecretChat()) {
+		return;
+	}
 	const auto text = prepareTextForEditMsg();
 	if (text.text.isEmpty()) {
 		return;
@@ -5826,7 +5829,7 @@ void ComposeControls::showAiComposeBox() {
 }
 
 void ComposeControls::triggerAiApplyInPlace() {
-	if (!_session) {
+	if (!_session || !_history || _history->peer->isSecretChat()) {
 		return;
 	}
 	const auto field = _field;
@@ -5856,6 +5859,7 @@ bool ComposeControls::canSendAiComposeDirect() const {
 
 bool ComposeControls::hasEnoughLinesForAi() const {
 	return _history
+		&& !_history->peer->isSecretChat()
 		&& !_recording.current()
 		&& Ui::HasEnoughLinesForAi(&session(), _field);
 }

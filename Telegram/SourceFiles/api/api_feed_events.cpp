@@ -187,6 +187,18 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 	if (!_pending.isEmpty()) {
 		_timer.callOnce(kSendTimeout);
 	}
+	AyuSettings::getInstance().usageStatisticsAllowedValue(
+		_session
+	) | rpl::on_next([=](bool allowed) {
+		if (!allowed) {
+			const auto wasSending = (_requestId != 0);
+			discardAnalytics();
+			if (wasSending) {
+				checkQuit();
+			}
+		}
+	}, _lifetime);
+
 	crl::on_main(this, [=, ratings = _ratings] {
 		for (const auto &rating : ratings) {
 			sendRating(rating);
@@ -198,10 +210,45 @@ FeedEvents::~FeedEvents() {
 	writeOutbox();
 }
 
+bool FeedEvents::analyticsEnabled() const {
+	return AyuSettings::getInstance().usageStatisticsAllowed(_session);
+}
+
+void FeedEvents::discardAnalytics() {
+	_timer.cancel();
+	_ageTimer.cancel();
+	if (_requestId) {
+		_api.request(base::take(_requestId)).cancel();
+		_sending = 0;
+	}
+	if (!_pending.isEmpty()) {
+		_pending.clear();
+		save();
+	}
+	_timed.clear();
+	auto removedHeld = false;
+	for (auto i = _held.begin(); i != _held.end();) {
+		if (IsRating(i->second)) {
+			++i;
+		} else {
+			i = _held.erase(i);
+			removedHeld = true;
+		}
+	}
+	if (removedHeld) {
+		saveHeld();
+	}
+}
+
 void FeedEvents::add(
 		const FeedEvent &event,
 		TimeId eventTime,
 		std::optional<crl::time> duration) {
+	if (event.action != FeedAction::LikePost
+		&& event.action != FeedAction::HidePost
+		&& !analyticsEnabled()) {
+		return;
+	}
 	if (event.action == FeedAction::ListView) {
 		if (_listViews.size() >= kMaxListViews) {
 			_listViews.clear();
@@ -218,9 +265,7 @@ void FeedEvents::add(
 void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
-	if (repeated(event)
-		|| !AyuSettings::ghost(_session).sendReadMessages()
-		|| !AyuSettings::getInstance().sendUsageStatistics()) {
+	if (!analyticsEnabled() || repeated(event)) {
 		return;
 	}
 	const auto eventTime = base::unixtime::now();
@@ -239,7 +284,11 @@ void FeedEvents::addTimed(
 }
 
 uint64 FeedEvents::hold(const FeedEvent &event) {
-	return hold(event, base::unixtime::now());
+	const auto rating = (event.action == FeedAction::LikePost)
+		|| (event.action == FeedAction::HidePost);
+	return (rating || analyticsEnabled())
+		? hold(event, base::unixtime::now())
+		: 0;
 }
 
 uint64 FeedEvents::hold(const FeedEvent &event, TimeId eventTime) {
@@ -280,8 +329,7 @@ void FeedEvents::push(MTPInputFeedEvent &&event) {
 	if (IsRating(event)) {
 		_ratings.push_back(event);
 		sendRating(event);
-	} else if (!AyuSettings::ghost(_session).sendReadMessages()
-		|| !AyuSettings::getInstance().sendUsageStatistics()) {
+	} else if (!analyticsEnabled()) {
 		return;
 	} else {
 		_pending.push_back(std::move(event));
@@ -340,6 +388,10 @@ bool FeedEvents::prune() {
 }
 
 void FeedEvents::send() {
+	if (!analyticsEnabled()) {
+		discardAnalytics();
+		return;
+	}
 	if (_requestId) {
 		return;
 	} else if (prune()) {

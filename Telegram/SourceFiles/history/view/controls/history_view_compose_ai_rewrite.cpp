@@ -12,7 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "boxes/compose_ai_box.h"
 #include "boxes/compose_ai_box_chat_style.h"
-#include "data/data_peer_values.h"
+#include "data/data_peer.h"
 #include "data/data_premium_limits.h"
 #include "history/view/controls/history_view_compose_ai_tooltip.h"
 #include "lang/lang_keys.h"
@@ -67,6 +67,9 @@ ComposeAiRewrite::~ComposeAiRewrite() {
 }
 
 void ComposeAiRewrite::setPeer(PeerData *peer) {
+	if (peer && peer->isSecretChat()) {
+		peer = nullptr;
+	}
 	if (_peer == peer) {
 		return;
 	}
@@ -81,7 +84,7 @@ void ComposeAiRewrite::setPeer(PeerData *peer) {
 	}
 	rpl::combine(
 		_session->api().aiComposeStyles().value(peer),
-		Data::AmPremiumValue(_session)
+		_session->serverPremiumValue()
 	) | rpl::on_next([=](
 			const std::optional<Data::AiComposeStyle> &style,
 			bool premium) {
@@ -111,7 +114,7 @@ bool ComposeAiRewrite::intercept(ComposeAiRewriteRequest &&request) {
 	} else if (cancelActive()) {
 		return true;
 	} else if (!_peer
-		|| !_session->premium()
+		|| !_session->serverPremium()
 		|| !_eligible()
 		|| !RewritableText(request.text.text)) {
 		return false;

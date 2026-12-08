@@ -62,6 +62,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Dialogs {
 namespace {
 
@@ -190,6 +194,21 @@ NewsList::NewsList(
 , _topSkip(topSkip)
 , _timeTimer([=] { update(); }) {
 	setMouseTracking(true);
+
+	AyuSettings::getInstance().adsModeChanges(
+	) | rpl::on_next([=](AdsMode mode) {
+		if (!_feed) {
+			return;
+		}
+		_feed->resetAds();
+		_adsReach = 0;
+		if (_ads) {
+			mutate([&] { _ads = nullptr; });
+		}
+		if (mode != AdsMode::Strict) {
+			requestAds();
+		}
+	}, lifetime());
 
 	Lang::Updated(
 	) | rpl::on_next([=] {

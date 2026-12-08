@@ -5922,6 +5922,9 @@ void HistoryWidget::setupSendMenu(
 }
 
 void HistoryWidget::showAiComposeBox() {
+	if (!_peer || _peer->isSecretChat()) {
+		return;
+	}
 	const auto text = prepareTextForEditMsg();
 	if (text.text.isEmpty()) {
 		return;
@@ -5966,6 +5969,9 @@ void HistoryWidget::showAiComposeBox() {
 }
 
 void HistoryWidget::triggerAiApplyInPlace() {
+	if (!_peer || _peer->isSecretChat()) {
+		return;
+	}
 	Api::TriggerAiApplyInPlace(
 		&session(),
 		controller()->uiShow(),
@@ -7904,6 +7910,7 @@ bool HistoryWidget::hideExtraButtons() const {
 
 bool HistoryWidget::hasEnoughLinesForAi() const {
 	return _history
+		&& !_history->peer->isSecretChat()
 		&& !_voiceRecordBar->isActive()
 		&& Ui::HasEnoughLinesForAi(&session(), _field);
 }

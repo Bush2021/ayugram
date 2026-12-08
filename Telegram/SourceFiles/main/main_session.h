@@ -136,6 +136,8 @@ public:
 	}
 
 	[[nodiscard]] bool premium() const;
+	[[nodiscard]] bool serverPremium() const;
+	[[nodiscard]] rpl::producer<bool> serverPremiumValue() const;
 	[[nodiscard]] bool premiumPossible() const;
 	[[nodiscard]] rpl::producer<bool> premiumPossibleValue() const;
 	[[nodiscard]] bool premiumBadgesShown() const;

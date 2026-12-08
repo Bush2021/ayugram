@@ -70,16 +70,27 @@ QString RecommendationRoleString(RecommendationRole role) {
 }
 
 ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
-: _api(&api->instance())
+: _session(&api->session())
+, _api(&api->instance())
 , _timer([=] { send(); })
 , _ageTimer([=] { dropAged(); }) {
+	AyuSettings::getInstance().usageStatisticsAllowedValue(
+		_session
+	) | rpl::on_next([=](bool allowed) {
+		if (!allowed) {
+			const auto wasSending = !_requests.empty();
+			discard();
+			if (wasSending && Core::Quitting()) {
+				Core::App().quitPreventFinished();
+			}
+		}
+	}, _lifetime);
 }
 
 void ReadMetrics::add(
 		not_null<PeerData*> peer,
 		FinalizedReadMetric metric) {
-	if (!AyuSettings::ghost(&peer->session()).sendReadMessages()
-		|| !AyuSettings::getInstance().sendUsageStatistics()) {
+	if (!AyuSettings::getInstance().usageStatisticsAllowed(_session)) {
 		return;
 	}
 	_pending[peer].push_back(metric);
@@ -99,6 +110,10 @@ bool ReadMetrics::isQuitPrevent() {
 }
 
 void ReadMetrics::send() {
+	if (!AyuSettings::getInstance().usageStatisticsAllowed(_session)) {
+		discard();
+		return;
+	}
 	prune();
 	if (const auto wait = _floodUntil - crl::now(); wait > 0) {
 		_timer.callOnce(std::min(wait, kMaxWait)); // Sent after the wait.
@@ -176,6 +191,16 @@ void ReadMetrics::send() {
 		_requests.emplace(peer, Request{ requestId, first + kMaxEventAge });
 	}
 	dropAged();
+}
+
+void ReadMetrics::discard() {
+	_timer.cancel();
+	_ageTimer.cancel();
+	_pending.clear();
+	for (const auto &entry : _requests) {
+		_api.request(entry.second.id).cancel();
+	}
+	_requests.clear();
 }
 
 // Reads an hour old are dropped, the ones a flood wait holds too.

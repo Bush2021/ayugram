@@ -210,7 +210,7 @@ ChatStyleRow::ChatStyleRow(
 	const auto peer = _chatStyle->peer();
 	rpl::merge(
 		_styles->value(peer) | rpl::to_empty,
-		Data::AmPremiumValue(&peer->session()) | rpl::to_empty,
+		peer->session().serverPremiumValue() | rpl::to_empty,
 		_chatStyle->choiceValue() | rpl::to_empty,
 		_chatStyle->tonesResolved(),
 		peer->session().data().aiComposeTones().updated(),
@@ -236,7 +236,7 @@ rpl::producer<QString> ChatStyleRow::subtitleValue() const {
 
 void ChatStyleRow::toggle() {
 	const auto session = &_chatStyle->peer()->session();
-	if (!session->premium()) {
+	if (!session->serverPremium()) {
 		const auto resolve = ChatHelpers::ResolveWindowDefault();
 		if (const auto controller = resolve(session)) {
 			ShowPremiumPreviewBox(controller, PremiumFeature::AiCompose);
@@ -286,7 +286,7 @@ void ChatStyleRow::refresh() {
 	const auto shown = _pending
 		? _pendingStyle
 		: _styles->lookup(peer);
-	const auto toggled = peer->session().premium() && shown.has_value();
+	const auto toggled = peer->session().serverPremium() && shown.has_value();
 	_toggled = toggled;
 	const auto named = toggled ? shown : _chatStyle->choice();
 	const auto text = named

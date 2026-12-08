@@ -423,6 +423,19 @@ bool Session::premium() const {
 	return _user->isPremium();
 }
 
+bool Session::serverPremium() const {
+	return _user->flags() & UserDataFlag::Premium;
+}
+
+rpl::producer<bool> Session::serverPremiumValue() const {
+	return _user->flagsValue(
+	) | rpl::filter([](UserData::Flags::Change change) {
+		return (change.diff & UserDataFlag::Premium);
+	}) | rpl::map([=] {
+		return serverPremium();
+	});
+}
+
 bool Session::premiumPossible() const {
 	const auto &settings = AyuSettings::getInstance();
 	if (settings.localPremium()) {

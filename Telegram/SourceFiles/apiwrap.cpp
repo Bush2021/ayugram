@@ -3691,6 +3691,9 @@ void ApiWrap::requestSavedGifs(TimeId now) {
 }
 
 void ApiWrap::readFeaturedSetDelayed(uint64 setId) {
+	if (!AyuSettings::ghost(_session).sendReadMessages()) {
+		return;
+	}
 	if (!_featuredSetsRead.contains(setId)) {
 		_featuredSetsRead.insert(setId);
 		_featuredSetsReadTimer.callOnce(kReadFeaturedSetsTimeout);
@@ -3698,6 +3701,10 @@ void ApiWrap::readFeaturedSetDelayed(uint64 setId) {
 }
 
 void ApiWrap::readFeaturedSets() {
+	if (!AyuSettings::ghost(_session).sendReadMessages()) {
+		_featuredSetsRead.clear();
+		return;
+	}
 	auto &stickers = _session->data().stickers();
 	const auto &sets = stickers.sets();
 	auto emoji = false;

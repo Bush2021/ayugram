@@ -1273,6 +1273,25 @@ void AyuSettings::setFetchMissingMusicCovers(bool val) {
 	save();
 }
 
+bool AyuSettings::usageStatisticsAllowed(
+		not_null<Main::Session*> session) const {
+	return sendUsageStatistics() && ghost(session).sendReadMessages();
+}
+
+rpl::producer<bool> AyuSettings::usageStatisticsAllowedValue(
+		not_null<Main::Session*> session) const {
+	return rpl::combine(
+		_sendUsageStatistics.value(),
+		useGlobalGhostModeValue(
+		) | rpl::map([=](bool) {
+			return ghost(session).sendReadMessagesValue();
+		}) | rpl::flatten_latest(),
+		[](bool enabled, bool sendReadMessages) {
+			return enabled && sendReadMessages;
+		}
+	) | rpl::distinct_until_changed();
+}
+
 void AyuSettings::setSendUsageStatistics(bool val) {
 	if (_sendUsageStatistics.current() == val) return;
 	_sendUsageStatistics = val;

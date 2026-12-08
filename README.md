@@ -114,7 +114,10 @@ paths. Built-in automatic updates are disabled; download updates from this repos
 - AyuGram language packs are cached, with network refreshes limited to once per day.
 - Turning off Send Usage Statistics stops reporting how long channel posts stay on
   screen, what you open from them and from News, and how long you listen to music.
-  Ghost mode's Don't Read Messages also stops these reports.
+  Ghost mode's Don't Read Messages also stops these reports and skips marking
+  featured sticker and emoji packs as read.
+- Telegram's AI rewriting is unavailable in secret chats. Automatic rewriting
+  in other chats requires a Telegram Premium subscription.
 - Don't Sign In to Telegram Sites opens links to Telegram's own websites without the
   login token Telegram adds to them.
 - Disable Global Search stops the chat list search from asking Telegram for public

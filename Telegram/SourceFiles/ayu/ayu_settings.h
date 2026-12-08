@@ -428,6 +428,9 @@ public:
 	[[nodiscard]] bool adaptiveCoverColor() const { return _adaptiveCoverColor.current(); }
 	[[nodiscard]] bool fetchMissingMusicCovers() const { return _fetchMissingMusicCovers.current(); }
 	[[nodiscard]] bool sendUsageStatistics() const { return _sendUsageStatistics.current(); }
+	[[nodiscard]] bool usageStatisticsAllowed(not_null<Main::Session*> session) const;
+	[[nodiscard]] rpl::producer<bool> usageStatisticsAllowedValue(
+		not_null<Main::Session*> session) const;
 	[[nodiscard]] bool improveLinkPreviews() const { return _improveLinkPreviews.current(); }
 	[[nodiscard]] int avatarCorners() const { return _avatarCorners.current(); }
 	[[nodiscard]] bool singleCornerRadius() const { return _singleCornerRadius.current(); }
