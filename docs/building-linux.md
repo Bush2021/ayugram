@@ -6,7 +6,7 @@ Choose a folder for the future build, for example **/home/user/TBuild**. It will
 
 ### Clone source code and prepare libraries
 
-Install [poetry](https://python-poetry.org), [docker](https://www.docker.com/) and [docker-buildx](https://docs.docker.com/reference/cli/docker/buildx/), go to ***BuildPath*** and run
+Install Python 3, Jinja2 (the `python3-jinja2` package on Debian and Ubuntu), [Docker](https://www.docker.com/), and [Docker Buildx](https://docs.docker.com/reference/cli/docker/buildx/). Go to ***BuildPath*** and run:
 
     git clone --recursive https://github.com/Bush2021/ayugram.git tdesktop
     ./tdesktop/Telegram/build/prepare/linux.sh

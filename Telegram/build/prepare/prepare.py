@@ -536,7 +536,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 4f7bfe7f831859ab0d7e5955fda39acece29d783
+    git checkout e344ba2f93af98e41173226a12911a25f7196488
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1216,7 +1216,7 @@ win:
 """)
 
 stage('regex', """
-    git clone -b boost-1.83.0 https://github.com/boostorg/regex.git
+    git clone -b boost-1.92.0 https://github.com/boostorg/regex.git
 """)
 
 stage('ffmpeg', """
@@ -1643,7 +1643,7 @@ if win:
 win32_win64:
     git clone https://github.com/desktop-app/tg_angle.git
     cd tg_angle
-    git checkout a8b62c556e9d0674f3811192b88edfef30974328
+    git checkout efb528a712b4e0575f43c7cc5cdb21643b6da10b
     cmake -B out ^
         -DTG_ANGLE_SPECIAL_TARGET=%SPECIAL_TARGET% ^
         -DTG_ANGLE_ZLIB_INCLUDE_PATH=%LIBS_DIR%/zlib
