@@ -14,6 +14,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_document.h"
 #include "media/streaming/media_streaming_reader.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Data {
 namespace {
 
@@ -78,7 +82,8 @@ bool PruneDestroyedAndSet(
 }
 
 [[nodiscard]] bool KeepsOnDisk(not_null<DocumentData*> document) {
-	return !document->forbidsFileSave();
+	return !document->forbidsFileSave()
+		|| AyuSettings::getInstance().saveDeletedMessages();
 }
 
 [[nodiscard]] bool KeepsOnDisk(not_null<PhotoData*> photo) {

@@ -22,6 +22,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QBuffer>
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Media {
 namespace Streaming {
 namespace {
@@ -365,7 +369,8 @@ void Document::validateGoodThumbnail() {
 			if (bytes != "(failed)"_q) {
 				document->setGoodThumbnailChecked(true);
 			}
-			if (document->forbidsFileSave()) {
+			if (document->forbidsFileSave()
+				&& !AyuSettings::getInstance().saveDeletedMessages()) {
 				return;
 			}
 			document->owner().cache().putIfEmpty(
