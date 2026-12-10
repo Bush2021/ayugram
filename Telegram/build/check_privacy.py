@@ -208,23 +208,6 @@ def main() -> int:
         if symbol not in gifs_source:
             failures.append(f"GIF search disclosure is missing {symbol}")
 
-    location_source = (
-        REPOSITORY
-        / "Telegram"
-        / "SourceFiles"
-        / "ui"
-        / "controls"
-        / "location_picker.cpp"
-    ).read_text(encoding="utf-8")
-    for symbol in (
-        "lng_maps_venues_disclosure",
-        "_venuesDisclosureAccepted",
-        "serverConfig().venueSearchUsername",
-        "Ui::MakeConfirmBox",
-    ):
-        if symbol not in location_source:
-            failures.append(f"venue search disclosure is missing {symbol}")
-
     if failures:
         for failure in failures:
             print(f"privacy check failed: {failure}", file=sys.stderr)

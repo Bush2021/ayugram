@@ -105,8 +105,8 @@ their name, or their @username if they have one.
 This fork removes AyuGram's remote configuration service and crash report upload
 paths. Built-in automatic updates are disabled; download updates from this repository.
 
-- External translation, GIF search, and nearby place search show disclosures
-  before sending data to the corresponding service or bot.
+- External translation and GIF search show disclosures before sending data to
+  the corresponding service or bot.
 - A user's registration date is estimated on the device from the user ID. Asking
   a bot for a more precise date is optional and shows what will be sent first.
 - Fetching missing music artwork from Apple's iTunes Search service is off by
