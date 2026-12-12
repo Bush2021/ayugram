@@ -565,7 +565,7 @@ Widget::Widget(
 		Core::UpdateChecker checker;
 		rpl::merge(
 			rpl::single(rpl::empty),
-			checker.checking(),
+			checker.discarded(),
 			checker.isLatest(),
 			checker.failed(),
 			checker.ready()

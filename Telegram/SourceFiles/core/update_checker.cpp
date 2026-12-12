@@ -1615,6 +1615,7 @@ public:
 	rpl::producer<Progress> progress() const;
 	rpl::producer<> failed() const;
 	rpl::producer<> ready() const;
+	rpl::producer<> discarded() const;
 
 	void start(bool forceWait);
 	void stop();
@@ -1668,6 +1669,7 @@ private:
 	rpl::event_stream<Progress> _progress;
 	rpl::event_stream<> _failed;
 	rpl::event_stream<> _ready;
+	rpl::event_stream<> _discarded;
 	Implementation _httpImplementation;
 	Implementation _mtpImplementation;
 	Implementation _flatpakImplementation;
@@ -1721,6 +1723,10 @@ rpl::producer<> Updater::failed() const {
 
 rpl::producer<> Updater::ready() const {
 	return _ready.events();
+}
+
+rpl::producer<> Updater::discarded() const {
+	return _discarded.events();
 }
 
 void Updater::check() {
@@ -1786,6 +1792,7 @@ void Updater::discardPending() {
 	stop();
 	ClearAll();
 	cSetLastUpdateCheck(0);
+	_discarded.fire({});
 	start(false);
 }
 
@@ -2076,6 +2083,10 @@ rpl::producer<> UpdateChecker::failed() const {
 
 rpl::producer<> UpdateChecker::ready() const {
 	return _updater->ready();
+}
+
+rpl::producer<> UpdateChecker::discarded() const {
+	return _updater->discarded();
 }
 
 void UpdateChecker::start(bool forceWait) {

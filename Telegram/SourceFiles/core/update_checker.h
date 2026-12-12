@@ -36,6 +36,7 @@ public:
 	rpl::producer<Progress> progress() const;
 	rpl::producer<> failed() const;
 	rpl::producer<> ready() const;
+	rpl::producer<> discarded() const;
 
 	void start(bool forceWait = false);
 	void stop();

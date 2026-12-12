@@ -1119,7 +1119,6 @@ void SubscribeToUpdateChecker(
 	checker.checking() | rpl::on_next([=] {
 		options->setAttribute(Qt::WA_TransparentForMouseEvents);
 		texts->fire(tr::lng_settings_update_checking(tr::now));
-		update->hide();
 		downloading->fire(false);
 	}, options->lifetime());
 	checker.isLatest() | rpl::on_next([=] {
@@ -1146,6 +1145,9 @@ void SubscribeToUpdateChecker(
 		texts->fire(tr::lng_settings_update_ready(tr::now));
 		update->show();
 		downloading->fire(false);
+	}, options->lifetime());
+	checker.discarded() | rpl::on_next([=] {
+		update->hide();
 	}, options->lifetime());
 }
 
@@ -1328,7 +1330,6 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 				checker.start();
 			} else {
 				checker.discardPending();
-				update->hide();
 				SetDefaultStatus(checker, texts, downloading, update, version);
 			}
 		}, toggle->lifetime());
@@ -1579,7 +1580,6 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 			checker.start();
 		} else {
 			checker.discardPending();
-			update->hide();
 			SetDefaultStatus(checker, texts, downloading, update, version);
 		}
 	}, toggle->lifetime());
