@@ -100,10 +100,31 @@ have no username. The suggestion appears only for someone the app already knows,
 as a contact or someone whose profile you opened. Choosing it inserts a mention with
 their name, or their @username if they have one.
 
+### Updates
+
+AyuGram downloads updates in the background and installs them when it restarts,
+including rebuilds of the same version such as `v7.5.2-r1`. Choose what it installs
+with **Update channel** in AyuGram settings:
+
+| Channel | Installs |
+| --- | --- |
+| Stable | Releases |
+| Beta | Releases and prereleases, which follow Telegram Desktop beta versions |
+| Nightly | All of the above and every build of the dev branch |
+
+AyuGram never goes back to an older version on its own. After you move to Stable or
+Beta, it keeps the version you have until that channel has a newer one. Changing the
+channel or turning off **Update automatically** drops an update that was already
+downloaded. Builds you compile yourself don't update, and AyuGram doesn't check for
+updates while it uses an MTProto proxy, since the check would bypass the proxy.
+
 ### Privacy and external requests
 
 This fork removes AyuGram's remote configuration service and crash report upload
-paths. Built-in automatic updates are disabled; download updates from this repository.
+paths. Update checks download files only from this repository's
+[Update files](https://github.com/Bush2021/ayugram/releases/tag/updates) prerelease
+on GitHub, every 8 to 16 hours. Turn off **Update automatically** in AyuGram
+settings to stop them.
 
 - External translation and GIF search show disclosures before sending data to
   the corresponding service or bot.

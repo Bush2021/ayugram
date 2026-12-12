@@ -11,6 +11,7 @@
 #include "ayu/ayu_ui_settings.h"
 #include "ayu/ayu_worker.h"
 #include "ayu/data/ayu_database.h"
+#include "core/update_checker.h"
 #include "features/translator/ayu_translator.h"
 #include "lang/lang_instance.h"
 #include "ui/chat/chat_style_radius.h"
@@ -60,6 +61,21 @@ void initIcon() {
 #endif
 }
 
+// Every package is signed for the stable channel, so the check before
+// installing cannot refuse a package fetched for another channel. The
+// channel changes from Settings, a reset and an imported backup alike.
+void initUpdateChannel() {
+	if (Core::UpdaterDisabled()) {
+		return;
+	}
+	static auto lifetime = rpl::lifetime();
+	AyuSettings::getInstance().updateChannelValue(
+	) | rpl::distinct_until_changed(
+	) | rpl::skip(1) | rpl::on_next([] {
+		Core::UpdateChecker().discardPending();
+	}, lifetime);
+}
+
 void init() {
 	initLang();
 	initDatabase();
@@ -67,6 +83,7 @@ void init() {
 	initIcon();
 	initWorker();
 	initTranslator();
+	initUpdateChannel();
 }
 
 }

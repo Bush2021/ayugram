@@ -39,7 +39,12 @@ get_filename_component(third_party_loc "Telegram/ThirdParty" REALPATH)
 get_filename_component(submodules_loc "Telegram" REALPATH)
 get_filename_component(cmake_helpers_loc "cmake" REALPATH)
 
-set(DESKTOP_APP_DISABLE_AUTOUPDATE ON CACHE BOOL "Disable autoupdate." FORCE)
+# Only CI builds carry a build number, so local builds never replace themselves.
+if (AYU_BUILD_NUMBER)
+    set(DESKTOP_APP_DISABLE_AUTOUPDATE OFF CACHE BOOL "Disable autoupdate." FORCE)
+else()
+    set(DESKTOP_APP_DISABLE_AUTOUPDATE ON CACHE BOOL "Disable autoupdate." FORCE)
+endif()
 
 if (NOT DESKTOP_APP_USE_PACKAGED AND WIN32)
     set(Python3_EXECUTABLE ${CMAKE_CURRENT_SOURCE_DIR}/../ThirdParty/python/Scripts/python)

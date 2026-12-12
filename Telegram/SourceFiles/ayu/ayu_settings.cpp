@@ -721,6 +721,7 @@ void AyuSettings::validate() {
 	validateEnum(_showRepeatMessageInContextMenu, defaults._showRepeatMessageInContextMenu);
 	validateEnum(_showAddFilterInContextMenu, defaults._showAddFilterInContextMenu);
 	validateEnum(_adsMode, defaults._adsMode, 2);
+	validateEnum(_updateChannel, defaults._updateChannel, 2);
 
 	validateEnum(_translationProvider, defaults._translationProvider, 4);
 	if ((_translationProvider.current() == TranslationProvider::Native)
@@ -800,6 +801,12 @@ void AyuSettings::setSemiTransparentDeletedMessages(bool val) {
 void AyuSettings::setAdsMode(AdsMode val) {
 	if (_adsMode.current() == val) return;
 	_adsMode = val;
+	save();
+}
+
+void AyuSettings::setUpdateChannel(UpdateChannel val) {
+	if (_updateChannel.current() == val) return;
+	_updateChannel = val;
 	save();
 }
 
@@ -1394,6 +1401,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"hideFromBlocked", s._hideFromBlocked.current()},
 		{"semiTransparentDeletedMessages", s._semiTransparentDeletedMessages.current()},
 		{"adsMode", s._adsMode.current()},
+		{"updateChannel", s._updateChannel.current()},
 		{"disableAds", s.disableAds()},
 		{"disableStories", s._disableStories.current()},
 		{"disableCustomBackgrounds", s._disableCustomBackgrounds.current()},
@@ -1518,6 +1526,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	} else {
 		s._adsMode = defaults._adsMode.current();
 	}
+	s._updateChannel = j.value("updateChannel", defaults._updateChannel.current());
 	s._disableStories = j.value("disableStories", defaults._disableStories.current());
 	s._disableCustomBackgrounds = j.value("disableCustomBackgrounds", defaults._disableCustomBackgrounds.current());
 	s._hidePremiumStatuses = j.value("hidePremiumStatuses", defaults._hidePremiumStatuses.current());

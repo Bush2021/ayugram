@@ -170,6 +170,7 @@ Widget::Widget(
 		checker.start();
 		rpl::merge(
 			rpl::single(rpl::empty),
+			checker.checking(),
 			checker.isLatest(),
 			checker.failed(),
 			checker.ready()

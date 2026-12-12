@@ -57,6 +57,14 @@ Every merge must preserve these paths:
   // Copyright @Bush2021, 2026
   ```
 
+## Auto-update
+
+CI builds pass `AYU_BUILD_NUMBER`, the commit time of the build. Builds without a build number have no updater. Clients read the feed and every package only from the `updates` prerelease.
+
+- Every package is signed for the stable channel; the feed decides who receives it.
+- Keys: `Telegram/Resources/ayu/update/` holds this fork's root public key and signed manifest; `Telegram/Resources/update/` stays upstream's. The signing key is the `AYU_UPDATE_SIGNING_KEY` repository secret. The owner keeps the root private key offline; it is needed only to sign a new manifest.
+- Keep these edits when merging upstream: the build number in `core/update_channel.h`; the feed `counter`, the 64-bit version file, `AyuGram.app`, the channel list and the no-entry result in `ParseCommonMap`, the `-counter` package name in `FindUpdateFile` and `discardPending` in `core/update_checker.cpp`; stable `-counter` in `_other/packer.cpp`; the `AYU_BUILD_NUMBER` condition and the `PACKER_DISABLE_PRIVATE` definition on the `Packer` target in `Telegram/CMakeLists.txt`; the fixed update address in `storage/localstorage.cpp`, which ignores the `autoupdate_url_prefix` that Telegram servers send in `mtproto/mtp_instance.cpp`; `generate_update_keys` pointing at `ayu/update`; the update channel row, the Advanced link and `discardPending` when automatic updates are turned off in `settings/sections/settings_advanced.cpp`; `checking()` refreshing the update button in `dialogs/dialogs_widget.cpp` and `intro/intro_widget.cpp`; `initUpdateChannel` in `ayu/ayu_infra.cpp`.
+
 ## Fork-owned (not merged from upstream)
 
 - `.github/ISSUE_TEMPLATE/`: this fork's own issue forms and support policy. On conflict keep ours whole. Do not fold upstream template changes in.

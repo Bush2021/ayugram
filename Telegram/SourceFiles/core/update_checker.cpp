@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/bytes.h"
 #include "base/unixtime.h"
 #include "storage/localstorage.h"
+#include "ayu/ayu_settings.h"
 #include "core/application.h"
 #include "core/changelogs.h"
 #include "core/click_handler_types.h"
@@ -79,9 +80,6 @@ constexpr auto kFrequentUpdateDelayRandPart = 300;
 // tdata/version marker for installed v2 canary packages, holding the full
 // 64-bit (base << 32 | counter) version. 0x7FFFFFFF is the alpha marker.
 constexpr auto kVersionFileCanaryMarker = quint32(0x7FFFFFFE);
-
-// AyuGram: v2 packages verify against Telegram's root key only.
-constexpr auto kInstallUpstreamSignedUpdates = false;
 
 #if !defined Q_OS_WIN && !defined Q_OS_MACOS
 constexpr auto kFlatpakPortalService = "org.freedesktop.portal.Flatpak";
@@ -185,6 +183,7 @@ private:
 	std::optional<QString> parseResponse(const QByteArray &response) const;
 	QString validateLatestUrl(
 		uint64 availableVersion,
+		quint32 availableCounter,
 		bool isAvailableAlpha,
 		QString url) const;
 
@@ -362,7 +361,7 @@ QString FindUpdateFile() {
 	for (const auto &info : list) {
 		static const auto RegExpV2 = QRegularExpression(
 			"^td-update-(win|mac|linux)-(x86|x64|arm)-\\d+"
-			"(-beta|-canary-\\d+(-private)?)?$",
+			"(-\\d+|-beta|-canary-\\d+(-private)?)?$",
 			QRegularExpression::CaseInsensitiveOption
 		);
 		if (RegExpV2.match(info.fileName()).hasMatch()) {
@@ -548,7 +547,9 @@ enum class ManifestAdoption {
 	if (!WriteUpdateVersionFile(
 			tempDirPath,
 			Updates::UpdateVersionBase(verified->envelope.version),
-			canary ? verified->envelope.version : 0)) {
+			(canary || Updates::UpdateVersionCounter(verified->envelope.version))
+				? verified->envelope.version
+				: 0)) {
 		return false;
 	}
 
@@ -566,9 +567,6 @@ bool UnpackUpdate(const QString &filepath) {
 #ifndef TDESKTOP_DISABLE_AUTOUPDATE
 	if (filepath.isEmpty()) {
 		return true;
-	} else if (!kInstallUpstreamSignedUpdates) {
-		LOG(("Update Error: upstream-signed updates are not installed."));
-		return false;
 	}
 
 #if defined Q_OS_MACOS || defined Q_OS_WIN
@@ -653,9 +651,9 @@ bool ParseCommonMap(
 	const auto platform = Platform::AutoUpdateKey();
 	const auto it = platforms.constFind(platform);
 	if (it == platforms.constEnd()) {
-		LOG(("Update Error: MTP platform '%1' not found in response."
+		LOG(("Update Info: MTP platform '%1' not found in response."
 			).arg(platform));
-		return false;
+		return true;
 	} else if (!(*it).isObject()) {
 		LOG(("Update Error: MTP not an object found for platform '%1'."
 			).arg(platform));
@@ -665,13 +663,17 @@ bool ParseCommonMap(
 	const auto list = [&]() -> std::vector<QString> {
 		if (cAlphaVersion()) {
 			return { "alpha", "beta", "stable" };
-		} else if (cInstallBetaVersion()) {
-			return { "beta", "stable" };
+		}
+		switch (AyuSettings::getInstance().updateChannel()) {
+		case UpdateChannel::Nightly: return { "nightly", "beta", "stable" };
+		case UpdateChannel::Beta: return { "beta", "stable" };
+		case UpdateChannel::Stable: break;
 		}
 		return { "stable" };
 	}();
 	auto bestIsAvailableAlpha = false;
 	auto bestAvailableVersion = 0ULL;
+	auto bestCounter = quint32(0);
 	for (const auto &type : list) {
 		const auto it = types.constFind(type);
 		if (it == types.constEnd()) {
@@ -711,8 +713,11 @@ bool ParseCommonMap(
 		const auto bestCompare = bestIsAvailableAlpha
 			? bestAvailableVersion
 			: bestAvailableVersion * 1000;
-		if (compare > bestCompare) {
+		const auto counter = quint32(map.value(u"counter"_q).toDouble());
+		if (compare > bestCompare
+			|| (compare == bestCompare && counter > bestCounter)) {
 			bestAvailableVersion = availableVersion;
+			bestCounter = counter;
 			bestIsAvailableAlpha = isAvailableAlpha;
 			if (!callback(availableVersion, isAvailableAlpha, map)) {
 				return false;
@@ -720,9 +725,8 @@ bool ParseCommonMap(
 		}
 	}
 	if (!bestAvailableVersion) {
-		LOG(("Update Error: No valid entry found for platform '%1'."
+		LOG(("Update Info: No entry found for platform '%1'."
 			).arg(platform));
-		return false;
 	}
 	return true;
 }
@@ -867,6 +871,7 @@ std::optional<QString> HttpChecker::parseOldResponse(
 	const auto isAvailableAlpha = url.startsWith(qstr("beta_"));
 	return validateLatestUrl(
 		availableVersion,
+		0,
 		isAvailableAlpha,
 		isAvailableAlpha ? url.mid(5) + "_{signature}" : url);
 }
@@ -874,6 +879,7 @@ std::optional<QString> HttpChecker::parseOldResponse(
 std::optional<QString> HttpChecker::parseResponse(
 		const QByteArray &response) const {
 	auto bestAvailableVersion = 0ULL;
+	auto bestCounter = quint32(0);
 	auto bestIsAvailableAlpha = false;
 	auto bestLink = QString();
 	const auto accumulate = [&](
@@ -881,6 +887,7 @@ std::optional<QString> HttpChecker::parseResponse(
 			bool isAlpha,
 			const QJsonObject &map) {
 		bestAvailableVersion = version;
+		bestCounter = quint32(map.value(u"counter"_q).toDouble());
 		bestIsAvailableAlpha = isAlpha;
 		const auto link = map.constFind("link");
 		if (link == map.constEnd()) {
@@ -901,19 +908,23 @@ std::optional<QString> HttpChecker::parseResponse(
 	}
 	return validateLatestUrl(
 		bestAvailableVersion,
+		bestCounter,
 		bestIsAvailableAlpha,
 		Local::readAutoupdatePrefix() + bestLink);
 }
 
 QString HttpChecker::validateLatestUrl(
 		uint64 availableVersion,
+		quint32 availableCounter,
 		bool isAvailableAlpha,
 		QString url) const {
-	const auto myVersion = isAvailableAlpha
-		? cAlphaVersion()
-		: uint64(AppVersion);
 	const auto validVersion = (cAlphaVersion() || !isAvailableAlpha);
-	if (!validVersion || availableVersion <= myVersion) {
+	const auto newer = isAvailableAlpha
+		? (availableVersion > cAlphaVersion())
+		: (Updates::MakeUpdateVersion(
+			quint32(availableVersion),
+			availableCounter) > RunningUpdateVersion());
+	if (!validVersion || !newer) {
 		return QString();
 	}
 	const auto versionUrl = url.replace(
@@ -1608,6 +1619,7 @@ public:
 	void start(bool forceWait);
 	void stop();
 	void test();
+	void discardPending();
 
 	State state() const;
 	int already() const;
@@ -1660,6 +1672,8 @@ private:
 	Implementation _mtpImplementation;
 	Implementation _flatpakImplementation;
 	std::shared_ptr<Loader> _activeLoader;
+	bool _unpacking = false;
+	bool _discardUnpacked = false;
 	bool _usingMtprotoLoader = (cAlphaVersion() != 0);
 	base::weak_ptr<Main::Session> _session;
 
@@ -1758,6 +1772,19 @@ void Updater::proxyChanged() {
 		return;
 	}
 	stop();
+	cSetLastUpdateCheck(0);
+	start(false);
+}
+
+// Every package is signed for the stable channel, so the check before
+// installing cannot refuse a package that a channel the user left offered.
+void Updater::discardPending() {
+	if (_unpacking) {
+		_discardUnpacked = true;
+		return;
+	}
+	stop();
+	ClearAll();
 	cSetLastUpdateCheck(0);
 	start(false);
 }
@@ -1995,6 +2022,7 @@ void Updater::finalize(QString filepath) {
 	_retryTimer.cancel();
 	_activeLoader = nullptr;
 	_action = Action::Unpacking;
+	_unpacking = true;
 	crl::async([=] {
 		const auto ready = UnpackUpdate(filepath);
 		crl::on_main([=] {
@@ -2004,7 +2032,11 @@ void Updater::finalize(QString filepath) {
 }
 
 void Updater::unpackDone(bool ready) {
-	if (ready) {
+	_unpacking = false;
+	if (base::take(_discardUnpacked)) {
+		discardPending();
+		return;
+	} else if (ready) {
 		_ready.fire({});
 	} else {
 		ClearAll();
@@ -2060,6 +2092,10 @@ void UpdateChecker::setMtproto(base::weak_ptr<Main::Session> session) {
 
 void UpdateChecker::stop() {
 	_updater->stop();
+}
+
+void UpdateChecker::discardPending() {
+	_updater->discardPending();
 }
 
 auto UpdateChecker::state() const
@@ -2132,7 +2168,8 @@ namespace {
 				ClearAll();
 				return false;
 			}
-			if (!BuildIsCanary || canaryVersion <= RunningUpdateVersion()) {
+			if ((!BuildIsCanary && !AyuBuildNumber)
+				|| canaryVersion <= RunningUpdateVersion()) {
 				LOG(("Update Error: cant install canary version %1 having version %2").arg(canaryVersion).arg(RunningUpdateVersion()));
 				ClearAll();
 				return false;
@@ -2154,7 +2191,7 @@ namespace {
 	QFileInfo updater(cWorkingDir() + u"tupdates/temp/Updater.exe"_q);
 #elif defined Q_OS_MACOS // Q_OS_WIN
 	QString curUpdater = (cExeDir() + cExeName() + u"/Contents/Frameworks/Updater"_q);
-	QFileInfo updater(cWorkingDir() + u"tupdates/temp/Telegram.app/Contents/Frameworks/Updater"_q);
+	QFileInfo updater(cWorkingDir() + u"tupdates/temp/AyuGram.app/Contents/Frameworks/Updater"_q);
 #else // Q_OS_MACOS
 	QString curUpdater = (cExeDir() + u"Updater"_q);
 	QFileInfo updater(cWorkingDir() + u"tupdates/temp/Updater"_q);

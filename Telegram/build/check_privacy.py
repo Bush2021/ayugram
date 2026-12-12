@@ -30,11 +30,15 @@ RUNTIME_SUFFIXES = {
     ".xml",
 }
 FORBIDDEN_TEXT = (
+    "td.telegram.org",
     "update.ayugram.one",
     "api.exteragram.app",
     "sentry.radolyn.com",
 )
 DISCLOSED_TEXT = {
+    "github.com/Bush2021/ayugram/releases/download": {
+        "Telegram/SourceFiles/storage/localstorage.cpp",
+    },
     "cdn.jsdelivr.net/gh/AyuGram/Languages": {
         "Telegram/SourceFiles/ayu/ayu_lang.cpp",
     },

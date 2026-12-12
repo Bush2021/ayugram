@@ -72,7 +72,7 @@ if (WIN32)
 endif()
 
 include(cmake/generate_update_keys.cmake)
-generate_update_keys(Telegram ${res_loc}/update)
+generate_update_keys(Telegram ${res_loc}/ayu/update)
 
 if (DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS)
     include(cmake/test_update_verify.cmake)
@@ -355,6 +355,9 @@ add_custom_target(generate_ayugram_build_info
 init_target_folder(generate_ayugram_build_info "(gen)")
 add_dependencies(Telegram generate_ayugram_build_info)
 target_include_directories(Telegram PRIVATE ${ayugram_build_info_dir})
+if (AYU_BUILD_NUMBER)
+    target_compile_definitions(Telegram PRIVATE AYU_BUILD_NUMBER=${AYU_BUILD_NUMBER})
+endif()
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
@@ -3653,7 +3656,7 @@ if (NOT DESKTOP_APP_DISABLE_AUTOUPDATE AND NOT build_macstore AND NOT build_wins
         )
     endif()
 
-    if (DESKTOP_APP_SPECIAL_TARGET)
+    if (DESKTOP_APP_SPECIAL_TARGET OR AYU_BUILD_NUMBER)
         add_executable(Packer)
         init_target(Packer)
 
@@ -3679,6 +3682,9 @@ if (NOT DESKTOP_APP_DISABLE_AUTOUPDATE AND NOT build_macstore AND NOT build_wins
 
         if (DESKTOP_APP_USE_PACKAGED)
             target_compile_definitions(Packer PRIVATE PACKER_USE_PACKAGED)
+        endif()
+        if (AYU_BUILD_NUMBER)
+            target_compile_definitions(Packer PRIVATE PACKER_DISABLE_PRIVATE)
         endif()
 
         if (WIN32 AND DESKTOP_APP_WIN7_BASELINE)

@@ -10237,3 +10237,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_SecretChatIntro3" = "Have a self-destruct timer";
 "ayu_SecretChatIntro4" = "Do not allow forwarding";
 "ayu_SecretChatKeyDescription" = "This image and text were derived from the encryption key for this secret chat with {user}.\n\nIf they look the same on the other device, end-to-end encryption is guaranteed.";
+"ayu_UpdateChannel" = "Update channel";
+"ayu_UpdateChannelStable" = "Stable";
+"ayu_UpdateChannelBeta" = "Beta";
+"ayu_UpdateChannelNightly" = "Nightly";
+"ayu_UpdateChannelAbout" = "Beta also gets Telegram Desktop beta versions. Nightly also gets every build of the development branch. After you move to Stable or Beta, AyuGram keeps this version until that channel has a newer one.";

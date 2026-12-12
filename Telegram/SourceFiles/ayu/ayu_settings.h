@@ -7,6 +7,7 @@
 #pragma once
 
 #include "ayu/features/link_preview/link_preview_rules.h"
+#include "core/version.h"
 #include "ayu/libs/json.hpp"
 #include "ayu/libs/json_ext.hpp"
 #include "rpl/lifetime.h"
@@ -63,6 +64,12 @@ enum class AdsMode {
 	Strict = 2,
 };
 
+enum class UpdateChannel {
+	Stable = 0,
+	Beta = 1,
+	Nightly = 2,
+};
+
 NLOHMANN_JSON_SERIALIZE_ENUM(PeerIdDisplay, {
 	{PeerIdDisplay::Hidden, 0},
 	{PeerIdDisplay::TelegramApi, 1},
@@ -99,6 +106,12 @@ NLOHMANN_JSON_SERIALIZE_ENUM(AdsMode, {
 	{AdsMode::Show, "show"},
 	{AdsMode::Camouflage, "camouflage"},
 	{AdsMode::Strict, "strict"},
+})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(UpdateChannel, {
+	{UpdateChannel::Stable, "stable"},
+	{UpdateChannel::Beta, "beta"},
+	{UpdateChannel::Nightly, "nightly"},
 })
 
 class GhostModeAccountSettings {
@@ -352,6 +365,7 @@ public:
 	[[nodiscard]] AdsMode adsMode() const { return _adsMode.current(); }
 	[[nodiscard]] bool disableAds() const { return adsMode() != AdsMode::Show; }
 	[[nodiscard]] bool disableAdsStrictly() const { return adsMode() == AdsMode::Strict; }
+	[[nodiscard]] UpdateChannel updateChannel() const { return _updateChannel.current(); }
 	[[nodiscard]] bool disableStories() const { return _disableStories.current(); }
 	[[nodiscard]] bool disableCustomBackgrounds() const { return _disableCustomBackgrounds.current(); }
 	[[nodiscard]] bool hidePremiumStatuses() const { return _hidePremiumStatuses.current(); }
@@ -452,6 +466,7 @@ public:
 	void setHideFromBlocked(bool val);
 	void setSemiTransparentDeletedMessages(bool val);
 	void setAdsMode(AdsMode val);
+	void setUpdateChannel(UpdateChannel val);
 	void setDisableAds(bool val);
 	void setDisableStories(bool val);
 	void setDisableCustomBackgrounds(bool val);
@@ -560,6 +575,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> semiTransparentDeletedMessagesChanges() const { return _semiTransparentDeletedMessages.changes(); }
 	[[nodiscard]] rpl::producer<AdsMode> adsModeValue() const { return _adsMode.value(); }
 	[[nodiscard]] rpl::producer<AdsMode> adsModeChanges() const { return _adsMode.changes(); }
+	[[nodiscard]] rpl::producer<UpdateChannel> updateChannelValue() const { return _updateChannel.value(); }
 	[[nodiscard]] rpl::producer<bool> disableStoriesValue() const { return _disableStories.value(); }
 	[[nodiscard]] rpl::producer<bool> disableStoriesChanges() const { return _disableStories.changes(); }
 	[[nodiscard]] rpl::producer<bool> disableCustomBackgroundsValue() const { return _disableCustomBackgrounds.value(); }
@@ -737,6 +753,9 @@ private:
 	rpl::variable<bool> _hideFromBlocked = false;
 	rpl::variable<bool> _semiTransparentDeletedMessages = false;
 	rpl::variable<AdsMode> _adsMode = AdsMode::Camouflage;
+	rpl::variable<UpdateChannel> _updateChannel = AppBetaVersion
+		? UpdateChannel::Beta
+		: UpdateChannel::Stable;
 	rpl::variable<bool> _disableStories = false;
 	rpl::variable<bool> _disableCustomBackgrounds = false;
 	rpl::variable<bool> _showOnlyAddedEmojisAndStickers = false;

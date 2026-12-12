@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_advanced.h"
 
+#include "ayu/ayu_settings.h"
+#include "ayu/ui/settings/settings_main.h"
+
 #include "api/api_global_privacy.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_custom_app_icon.h"
@@ -1116,6 +1119,7 @@ void SubscribeToUpdateChecker(
 	checker.checking() | rpl::on_next([=] {
 		options->setAttribute(Qt::WA_TransparentForMouseEvents);
 		texts->fire(tr::lng_settings_update_checking(tr::now));
+		update->hide();
 		downloading->fire(false);
 	}, options->lifetime());
 	checker.isLatest() | rpl::on_next([=] {
@@ -1143,6 +1147,57 @@ void SubscribeToUpdateChecker(
 		update->show();
 		downloading->fire(false);
 	}, options->lifetime());
+}
+
+void SetUpdateChannel(UpdateChannel channel) {
+	auto &settings = AyuSettings::getInstance();
+	if (settings.updateChannel() == channel) {
+		return;
+	}
+	settings.setUpdateChannel(channel);
+}
+
+[[nodiscard]] QString UpdateChannelName(UpdateChannel channel) {
+	switch (channel) {
+	case UpdateChannel::Beta: return tr::ayu_UpdateChannelBeta(tr::now);
+	case UpdateChannel::Nightly: return tr::ayu_UpdateChannelNightly(tr::now);
+	case UpdateChannel::Stable: break;
+	}
+	return tr::ayu_UpdateChannelStable(tr::now);
+}
+
+void UpdateChannelBox(not_null<Ui::GenericBox*> box) {
+	const auto options = std::vector<QString>{
+		UpdateChannelName(UpdateChannel::Stable),
+		UpdateChannelName(UpdateChannel::Beta),
+		UpdateChannelName(UpdateChannel::Nightly),
+	};
+	SingleChoiceBox(box, {
+		.title = tr::ayu_UpdateChannel(),
+		.options = options,
+		.initialSelection = int(AyuSettings::getInstance().updateChannel()),
+		.callback = [](int index) {
+			SetUpdateChannel(UpdateChannel(index));
+		},
+	});
+	box->addRow(object_ptr<Ui::FlatLabel>(
+		box,
+		tr::ayu_UpdateChannelAbout(),
+		st::boxDividerLabel));
+}
+
+void BuildUpdateLink(SectionBuilder &builder) {
+	if (!HasUpdate()) {
+		return;
+	}
+	builder.addDivider();
+	builder.addSkip();
+	builder.addSectionButton({
+		.title = tr::lng_settings_version_info(),
+		.targetSection = AyuMain::Id(),
+		.icon = { &st::menuIconInfo },
+	});
+	builder.addSkip();
 }
 
 void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
@@ -1210,20 +1265,31 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 		});
 	}
 	auto options = (Ui::SlideWrap<Ui::VerticalLayout>*)nullptr;
-	auto install = (Ui::SettingsButton*)nullptr;
 	auto check = (Ui::SettingsButton*)nullptr;
 	builder.scope([&] {
-		install = (cAlphaVersion()
-			|| Core::BuildIsCanary
-			|| KSandbox::isInside())
-			? nullptr
-			: builder.addButton({
-				.id = u"advanced/install_beta"_q,
-				.title = tr::lng_settings_install_beta(),
+		if (!cAlphaVersion()
+			&& !Core::BuildIsCanary
+			&& !KSandbox::isInside()) {
+			const auto controller = builder.controller();
+			builder.addButton({
+				.id = u"advanced/update_channel"_q,
+				.title = tr::ayu_UpdateChannel(),
 				.st = &st::settingsButtonNoIcon,
-				.toggled = rpl::single(cInstallBetaVersion()),
-				.keywords = { u"beta"_q, u"update"_q, u"version"_q },
+				.label = AyuSettings::getInstance().updateChannelValue(
+				) | rpl::map(UpdateChannelName),
+				.onClick = [=] {
+					if (controller) {
+						controller->show(Box(UpdateChannelBox));
+					}
+				},
+				.keywords = {
+					u"beta"_q,
+					u"nightly"_q,
+					u"update"_q,
+					u"version"_q,
+				},
 			});
+		}
 
 		check = builder.addButton({
 			.id = u"advanced/check_update"_q,
@@ -1261,26 +1327,11 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 			if (cAutoUpdate()) {
 				checker.start();
 			} else {
-				checker.stop();
+				checker.discardPending();
+				update->hide();
 				SetDefaultStatus(checker, texts, downloading, update, version);
 			}
 		}, toggle->lifetime());
-
-		if (install) {
-			install->toggledValue(
-			) | rpl::filter([](bool toggled) {
-				return (toggled != cInstallBetaVersion());
-			}) | rpl::on_next([=](bool toggled) {
-				cSetInstallBetaVersion(toggled);
-				Core::Launcher::Instance().writeInstallBetaVersionsSetting();
-				Core::UpdateChecker checker;
-				checker.stop();
-				if (toggled) {
-					cSetLastUpdateCheck(0);
-				}
-				checker.start();
-			}, toggle->lifetime());
-		}
 
 		Core::UpdateChecker checker;
 		SubscribeToUpdateChecker(checker, options, texts, downloading, update);
@@ -1389,11 +1440,6 @@ const auto kMeta = BuildHelper({
 	.title = &tr::lng_settings_advanced,
 	.icon = &st::menuIconManage,
 }, [](SectionBuilder &builder) {
-	const auto autoUpdate = cAutoUpdate();
-
-	if (!autoUpdate) {
-		BuildUpdateSection(builder, true);
-	}
 	BuildDataStorageSection(builder);
 	BuildAutoDownloadSection(builder);
 	BuildWindowTitleSection(builder);
@@ -1404,9 +1450,7 @@ const auto kMeta = BuildHelper({
 	BuildPerformanceSection(builder);
 	BuildSpellcheckerSection(builder);
 	BuildScreenReaderSection(builder);
-	if (autoUpdate) {
-		BuildUpdateSection(builder, false);
-	}
+	BuildUpdateLink(builder);
 	BuildExportSection(builder);
 });
 
@@ -1467,6 +1511,10 @@ bool HasUpdate() {
 	return !Core::UpdaterDisabled();
 }
 
+void BuildVersionAndUpdates(Builder::SectionBuilder &builder) {
+	BuildUpdateSection(builder, false);
+}
+
 void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 	if (!HasUpdate()) {
 		return;
@@ -1494,15 +1542,6 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 			container,
 			object_ptr<Ui::VerticalLayout>(container)));
 	const auto inner = options->entity();
-	const auto install = (cAlphaVersion()
-		|| Core::BuildIsCanary
-		|| KSandbox::isInside())
-		? nullptr
-		: inner->add(object_ptr<Button>(
-			inner,
-			tr::lng_settings_install_beta(),
-			st::settingsButtonNoIcon));
-
 	const auto check = inner->add(object_ptr<Button>(
 		inner,
 		tr::lng_settings_check_now(),
@@ -1539,28 +1578,11 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 		if (cAutoUpdate()) {
 			checker.start();
 		} else {
-			checker.stop();
+			checker.discardPending();
+			update->hide();
 			SetDefaultStatus(checker, texts, downloading, update, version);
 		}
 	}, toggle->lifetime());
-
-	if (install) {
-		install->toggleOn(rpl::single(cInstallBetaVersion()));
-		install->toggledValue(
-		) | rpl::filter([](bool toggled) {
-			return (toggled != cInstallBetaVersion());
-		}) | rpl::on_next([=](bool toggled) {
-			cSetInstallBetaVersion(toggled);
-			Core::Launcher::Instance().writeInstallBetaVersionsSetting();
-
-			Core::UpdateChecker checker;
-			checker.stop();
-			if (toggled) {
-				cSetLastUpdateCheck(0);
-			}
-			checker.start();
-		}, toggle->lifetime());
-	}
 
 	Core::UpdateChecker checker;
 	options->toggleOn(rpl::combine(

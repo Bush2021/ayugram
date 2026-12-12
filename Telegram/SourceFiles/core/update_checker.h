@@ -40,6 +40,7 @@ public:
 	void start(bool forceWait = false);
 	void stop();
 	void test();
+	void discardPending();
 
 	void setMtproto(base::weak_ptr<Main::Session> session);
 

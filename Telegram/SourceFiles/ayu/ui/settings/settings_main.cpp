@@ -7,6 +7,7 @@
 #include "ayu/ui/settings/settings_main.h"
 
 #include "settings/sections/settings_main.h"
+#include "settings/sections/settings_advanced.h"
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ui/ayu_logo.h"
@@ -196,6 +197,7 @@ const auto kMeta = BuildHelper({
 	BuildLogo(builder);
 	builder.addSkip();
 	BuildVersionInfo(builder);
+	BuildVersionAndUpdates(builder);
 	BuildCategories(builder);
 	BuildLinks(builder);
 });
