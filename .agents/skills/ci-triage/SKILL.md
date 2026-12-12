@@ -1,6 +1,6 @@
 ---
 name: ci-triage
-description: Diagnose the newest failing GitHub Actions run for this repository by reading the actual failed job and matrix logs, classify the root causes, fix everything the run exposes, commit and push, and re-trigger the full CI matrix. Use when asked to inspect, triage, explain, or clear a recent CI failure. All build verification happens in CI, never locally.
+description: Diagnose the newest failing GitHub Actions run for this repository by reading the actual failed job and matrix logs, classify the root causes, fix everything the run exposes, commit and push, and follow the CI runs the push starts. Use when asked to inspect, triage, explain, or clear a recent CI failure. All build verification happens in CI, never locally.
 ---
 
 # Triage CI
@@ -27,25 +27,17 @@ Identify every defect the newest relevant failed GitHub Actions run exposes, fix
 - Upstream-owned code gets the smallest change that compiles, matching the surrounding style. Say plainly in the report that `/sync-tg` will conflict there once upstream fixes it themselves.
 - Do not weaken a workflow, disable a warning, or relax a build setting to make a failure disappear.
 
-## Commit, push, and re-trigger
+## Commit and push
 
-Commit the fix on `dev` and push it.
-
-Then trigger all three build workflows:
-
-| Workflow         | Ref   |
-| ---------------- | ----- |
-| `Windows`        | `dev` |
-| `macOS`          | `dev` |
-| `macOS packaged` | `dev` |
+Commit the fix on `dev` and push it. The push starts the `Windows` and `macOS` workflows, unless it changes only Markdown files, issue templates or `.agents/`. `macOS packaged` runs only on dispatch; trigger it when the fix touches what it builds:
 
 ```
-gh workflow run "<workflow>" --repo Bush2021/ayugram --ref <ref>
+gh workflow run "macOS packaged" --repo Bush2021/ayugram --ref dev
 ```
 
 ## Iterate
 
-Each round clears what the previous one could reach before the build stopped. When a triggered run fails again, run the whole loop from the top — read every failed job, fix everything they expose, commit, push, trigger — without asking for confirmation each round. Keep going until the matrix is green or a stop condition below applies.
+Each round clears what the previous one could reach before the build stopped. When a new run fails again, run the whole loop from the top — read every failed job, fix everything they expose, commit, push — without asking for confirmation each round. Keep going until the matrix is green or a stop condition below applies.
 
 ## Stop and report instead
 
@@ -55,4 +47,4 @@ Each round clears what the previous one could reach before the build stopped. Wh
 
 ## Completion contract
 
-Report the run and every failed job, each root cause with concise log evidence, the classification and confidence, what was changed and why, and the URLs of the triggered runs.
+Report the run and every failed job, each root cause with concise log evidence, the classification and confidence, what was changed and why, and the URLs of the new runs.

@@ -1,6 +1,12 @@
 name: Windows
 
 on:
+  push:
+    branches: [dev]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
   workflow_dispatch:
     inputs:
       only_libs:
@@ -220,6 +226,19 @@ jobs:
           maximum-size: 32GB
           disk-root: "D:"
 
+      - name: Build number.
+        id: build_number
+        if: env.ONLY_CACHE == 'false'
+        shell: bash
+        run: |
+          cd "$TBUILD/$REPO_NAME"
+          number="$(git log -1 --format=%ct)"
+          version="$(awk '$1 == "AppVersion" { print $2 }' Telegram/build/version)"
+          echo "AYU_BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+          echo "AYU_APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Telegram Desktop build.
         if: env.ONLY_CACHE == 'false'
         run: |
@@ -230,7 +249,7 @@ jobs:
           %TDESKTOP_BUILD_ARCH% ^
           -D TDESKTOP_API_ID=2040 ^
           -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 ^
-          -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+          -D AYU_BUILD_NUMBER=%AYU_BUILD_NUMBER% ^
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF ^
           -D CMAKE_POLICY_DEFAULT_CMP0218=OLD ^
           -D "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=" ^
@@ -245,7 +264,35 @@ jobs:
           set OUT=%TBUILD%\%REPO_NAME%\out\Release
           mkdir artifact
           move %OUT%\AyuGram.exe artifact/
+          move %OUT%\Updater.exe artifact/
           xcopy %OUT%\modules artifact\modules\ /E /I /Y
+
+      - name: Pack update.
+        id: pack
+        if: env.ONLY_CACHE == 'false' && github.ref == 'refs/heads/dev'
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.AYU_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::warning::AYU_UPDATE_SIGNING_KEY is not set, so no update is published."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/update-signing.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          cd artifact
+          "$TBUILD/$REPO_NAME/out/Release/Packer.exe" \
+            -version "$AYU_APP_VERSION" \
+            -path AyuGram.exe -path Updater.exe -path modules \
+            -target win64 \
+            -channel stable -counter "$AYU_BUILD_NUMBER" \
+            -keys-loc "$TBUILD/$REPO_NAME/Telegram/Resources/ayu/update" \
+            -local-key "$key" -local-key-id ayu-2026a
+          mkdir ../update
+          mv td-update-* ../update/
+          echo "packed=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         name: Upload artifact.
@@ -253,3 +300,54 @@ jobs:
         with:
           name: ${{ env.ARTIFACT_NAME }}
           path: artifact\
+
+      - uses: actions/upload-artifact@v7
+        name: Upload update.
+        if: steps.pack.outputs.packed == 'true'
+        with:
+          name: update-win64
+          path: update\
+
+    outputs:
+      number: ${{ steps.build_number.outputs.number }}
+      version: ${{ steps.build_number.outputs.version }}
+      packed: ${{ steps.pack.outputs.packed }}
+
+  publish:
+    name: Publish nightly
+    needs: windows
+    if: needs.windows.outputs.packed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: update-feed
+      cancel-in-progress: false
+      queue: max
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: update-win64
+          path: update
+
+      - name: Publish.
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "AyuGram x64 Ninja Multi-Config") | .id')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > AyuGram_nightly_windows_x64.zip
+          python3 .github/scripts/releases.py nightly \
+            --platform win64 \
+            --base "${{ needs.windows.outputs.version }}" \
+            --counter "${{ needs.windows.outputs.number }}" \
+            --sha "$GITHUB_SHA" \
+            --package update/td-update-win-x64-${{ needs.windows.outputs.version }}-${{ needs.windows.outputs.number }} \
+            --archive AyuGram_nightly_windows_x64.zip

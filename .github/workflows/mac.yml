@@ -1,6 +1,12 @@
 name: macOS
 
 on:
+  push:
+    branches: [dev]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
   workflow_dispatch:
     inputs:
       only_libs:
@@ -88,6 +94,18 @@ jobs:
             ThirdParty
           key: ${{ steps.cache-libs.outputs.cache-primary-key }}
 
+      - name: Build number.
+        id: build_number
+        if: env.ONLY_CACHE == 'false'
+        run: |
+          cd "$REPO_NAME"
+          number="$(git log -1 --format=%ct)"
+          version="$(awk '$1 == "AppVersion" { print $2 }' Telegram/build/version)"
+          echo "AYU_BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+          echo "AYU_APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Telegram Desktop build.
         if: env.ONLY_CACHE == 'false'
         run: |
@@ -100,7 +118,7 @@ jobs:
           -D CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
           -D TDESKTOP_API_ID=2040 \
           -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
-          -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+          -D AYU_BUILD_NUMBER=$AYU_BUILD_NUMBER \
           -D CMAKE_POLICY_DEFAULT_CMP0218=OLD \
           -D CMAKE_EXE_LINKER_FLAGS="-Wl,-x"
 
@@ -108,6 +126,32 @@ jobs:
           # `xcodebuild` is used instead of `cmake --build` to make icons work properly.
           # https://github.com/Bush2021/ayugram/blob/7d16d749fdaf55867754e8d8ef585d04c9382092/Telegram/CMakeLists.txt#L1996
           xcodebuild -project ../out/Telegram.xcodeproj -scheme Telegram -configuration Release build
+          cmake --build ../out --config Release --target Packer
+
+      - name: Pack update.
+        id: pack
+        if: env.ONLY_CACHE == 'false' && github.ref == 'refs/heads/dev'
+        env:
+          SIGNING_KEY: ${{ secrets.AYU_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::warning::AYU_UPDATE_SIGNING_KEY is not set, so no update is published."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/update-signing.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          cd "$REPO_NAME/out/Release"
+          ./Packer \
+            -version "$AYU_APP_VERSION" \
+            -path AyuGram.app -arch arm64 \
+            -channel stable -counter "$AYU_BUILD_NUMBER" \
+            -keys-loc "$GITHUB_WORKSPACE/$REPO_NAME/Telegram/Resources/ayu/update" \
+            -local-key "$key" -local-key-id ayu-2026a
+          mkdir "$GITHUB_WORKSPACE/update"
+          mv td-update-* "$GITHUB_WORKSPACE/update/"
+          echo "packed=true" >> "$GITHUB_OUTPUT"
 
       - name: Move artifact.
         if: env.ONLY_CACHE == 'false' && env.UPLOAD_ARTIFACT == 'true'
@@ -122,3 +166,54 @@ jobs:
         with:
           name: ${{ env.ARTIFACT_NAME }}
           path: ${{ env.REPO_NAME }}/out/Release/artifact/
+
+      - uses: actions/upload-artifact@v7
+        name: Upload update.
+        if: steps.pack.outputs.packed == 'true'
+        with:
+          name: update-armac
+          path: update/
+
+    outputs:
+      number: ${{ steps.build_number.outputs.number }}
+      version: ${{ steps.build_number.outputs.version }}
+      packed: ${{ steps.pack.outputs.packed }}
+
+  publish:
+    name: Publish nightly
+    needs: macos
+    if: needs.macos.outputs.packed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: update-feed
+      cancel-in-progress: false
+      queue: max
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: update-armac
+          path: update
+
+      - name: Publish.
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "AyuGram") | .id')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > AyuGram_nightly_macOS_arm64.zip
+          python3 .github/scripts/releases.py nightly \
+            --platform armac \
+            --base "${{ needs.macos.outputs.version }}" \
+            --counter "${{ needs.macos.outputs.number }}" \
+            --sha "$GITHUB_SHA" \
+            --package update/td-update-mac-arm-${{ needs.macos.outputs.version }}-${{ needs.macos.outputs.number }} \
+            --archive AyuGram_nightly_macOS_arm64.zip

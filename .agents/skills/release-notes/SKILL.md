@@ -1,13 +1,13 @@
 ---
 name: release-notes
-description: Write release notes for a published Bush2021/ayugram release. Links the matching Telegram Desktop release, any new AyuGram releases, and summarizes this fork's own commits. Use after a release is published.
+description: Write release notes for a Bush2021/ayugram release, usually the draft that the Prepare release workflow made, before it is published. Links the matching Telegram Desktop release, any new AyuGram releases, and summarizes this fork's own commits.
 ---
 
 # Release Notes
 
-Argument: tag (default: latest release). Compare against the previous release.
+Argument: tag (default: the newest draft, else the latest release). Compare against the previous published release.
 
-GitHub Actions creates release tags on `origin`, so a local tag of the same name usually came from `tg` and points elsewhere. Resolve both tags with `git ls-remote origin refs/tags/<tag>` and compare those SHAs, never the local tags.
+A draft has no tag yet; its commit is `targetCommitish` in `gh release view <tag> --json targetCommitish`. A published release's tag exists on `origin`, and a local tag of the same name usually came from `tg` and points elsewhere. Resolve published tags with `git ls-remote origin refs/tags/<tag>` and compare those SHAs, never the local tags.
 
 - Link the Telegram Desktop release with the same tag, and AyuGram releases published since the previous release.
 - List fork-only commits (not in `tg/dev` or `ayu/dev`), plus new Bush2021 commits in forked submodules. Those submodules are rebased, so skip rebased copies of old commits.

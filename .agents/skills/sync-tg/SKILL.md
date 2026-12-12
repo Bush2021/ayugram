@@ -1,6 +1,6 @@
 ---
 name: sync-tg
-description: Merge Telegram Desktop upstream tg/dev into local dev while preserving AyuGram features, branding, resources, and forked-submodule histories. Use when asked to sync, update, or merge this repository with Telegram Desktop upstream and offer an optional CI dispatch.
+description: Merge Telegram Desktop upstream tg/dev into local dev while preserving AyuGram features, branding, resources, and forked-submodule histories. Use when asked to sync, update, or merge this repository with Telegram Desktop upstream.
 ---
 
 # Sync Telegram Desktop
@@ -51,4 +51,4 @@ The merge is locally complete only when:
 - all submodules are clean, aligned with their recorded commits, and forked pointers belong to the intended fork histories;
 - the parent worktree is clean and the checkout has returned to `dev`.
 
-Publish only the parts the user approves. Treat pushes of forked submodules and `dev` as separate external effects. Offer the repository's macOS and Windows workflow dispatches after publication, but run them only with fresh approval. Report which branches and workflows remain local, published, dispatched, or unverified.
+Publish only the parts the user approves. Treat pushes of forked submodules and `dev` as separate external effects. Pushing `dev` starts the Windows and macOS workflows. Offer a `macOS packaged` dispatch after publication, and run it only with fresh approval. Report which branches remain local or published, and which workflows ran and with what result.

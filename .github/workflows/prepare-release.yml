@@ -1,0 +1,37 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit to release. Leave empty for the current nightly build.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Draft the release
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: python3 .github/scripts/releases.py prepare --commit "$COMMIT"

@@ -11,7 +11,7 @@ Bush2021 maintains this fork to bring in upstream changes promptly while keeping
 AyuGram features and adding features for personal use. Merge conflicts are resolved
 with those features in mind, and changes are built on GitHub Actions runners.
 
-Development builds are available from [Actions](#development-builds).
+Development builds are on the [Nightly](#development-builds) prerelease.
 [Releases](https://github.com/Bush2021/ayugram/releases) follow upstream version
 releases.
 
@@ -173,18 +173,18 @@ timers, and encrypted local storage. The v7.2.9 release does not include this fe
 
 ### Development builds
 
-Choose a workflow and branch below, open its latest successful run, then download
-the named artifact from the **Artifacts** section. Sign in to GitHub to download
-workflow artifacts. Extract the whole archive; Windows builds include a `modules`
-folder that belongs alongside the executable.
+The [Nightly](https://github.com/Bush2021/ayugram/releases/tag/nightly) prerelease
+has the newest build of the dev branch. It can contain features added since the
+latest release.
 
-| Build | Workflow and branch | Artifact |
-| --- | --- | --- |
-| Windows x64 | [Windows / dev](https://github.com/Bush2021/ayugram/actions/workflows/win.yml?query=branch%3Adev) | `AyuGram x64 Ninja Multi-Config` |
-| macOS, Apple silicon | [macOS / dev](https://github.com/Bush2021/ayugram/actions/workflows/mac.yml?query=branch%3Adev) | `AyuGram` |
+| System | Download |
+| --- | --- |
+| Windows x64 | `AyuGram_nightly_windows_x64.zip` |
+| macOS, Apple silicon | `AyuGram_nightly_macOS_arm64.zip` |
 
-Development builds can contain features added since the latest release. Artifacts
-expire, so use a recent successful run if an older download is unavailable.
+Extract the whole archive; Windows builds include a `modules` folder that belongs
+alongside the executable. To keep getting these builds, choose **Nightly** as the
+update channel in AyuGram settings.
 
 ### Releases
 
@@ -195,7 +195,7 @@ Older releases also have a `_Qt6_win10+` Windows package; the `_windows_x64`
 package in those releases uses Qt 5.
 
 Releases follow upstream releases. For newer changes between releases, use the
-Actions builds above. All of these builds require manual updates.
+Nightly builds above.
 
 ### Building from source
 
