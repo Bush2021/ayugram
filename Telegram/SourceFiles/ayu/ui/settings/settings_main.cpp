@@ -89,13 +89,14 @@ void BuildVersionInfo(SectionBuilder &builder) {
 			.align = style::al_top,
 		};
 	});
+
+	builder.addSkip();
+	builder.addSkip();
+	builder.addSkip();
+	builder.addSkip();
 }
 
 void BuildCategories(SectionBuilder &builder) {
-	builder.addSkip();
-	builder.addSkip();
-	builder.addSkip();
-	builder.addSkip();
 	builder.addDivider();
 	builder.addSkip();
 
