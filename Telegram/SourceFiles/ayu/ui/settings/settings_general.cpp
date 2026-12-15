@@ -7,6 +7,7 @@
 #include "ayu/ui/settings/settings_general.h"
 
 #include "lang_auto.h"
+#include "ayu/ui/boxes/link_preview_rules_box.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ui/settings/settings_main.h"
