@@ -1558,6 +1558,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"cjkSpacingWhenEditing", s._cjkSpacingWhenEditing.current()},
 		{"showForwardOriginalDate", s._showForwardOriginalDate.current()},
 		{"linkPreviewRules", LinkPreviewRulesToJson(s._linkPreviewRules.current())},
+		{"linkOpenRules", AyuFeatures::LinkPreviewRules::FormatOpen(s._linkOpenRules.current())},
+		{"disableAutoLoginToken", s._disableAutoLoginToken.current()},
+		{"disableGlobalSearch", s._disableGlobalSearch.current()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1694,6 +1697,11 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._linkPreviewRules = (j.contains("linkPreviewRules") && j["linkPreviewRules"].is_array())
 		? LinkPreviewRulesFromJson(j["linkPreviewRules"])
 		: defaults._linkPreviewRules.current();
+	s._linkOpenRules = (j.contains("linkOpenRules") && j["linkOpenRules"].is_string())
+		? AyuFeatures::LinkPreviewRules::ParseOpen(j["linkOpenRules"].get<QString>()).rules
+		: defaults._linkOpenRules.current();
+	s._disableAutoLoginToken = ValueOr(j, "disableAutoLoginToken", defaults._disableAutoLoginToken.current());
+	s._disableGlobalSearch = ValueOr(j, "disableGlobalSearch", defaults._disableGlobalSearch.current());
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {

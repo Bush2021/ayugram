@@ -721,11 +721,19 @@ void BuildOther(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	});
 	builder.addDividerText(tr::ayu_SendUsageStatisticsDescription());
 	ayu.addSettingToggle({
-		.id = u"ayu/disableAds"_q,
-		.title = tr::ayu_DisableAds(),
-		.getter = &AyuSettings::disableAds,
-		.setter = &AyuSettings::setDisableAds,
+		.id = u"ayu/disableAutoLoginToken"_q,
+		.title = tr::ayu_DisableAutoLoginToken(),
+		.getter = &AyuSettings::disableAutoLoginToken,
+		.setter = &AyuSettings::setDisableAutoLoginToken,
 	});
+	builder.addDividerText(tr::ayu_DisableAutoLoginTokenDescription());
+	ayu.addSettingToggle({
+		.id = u"ayu/disableGlobalSearch"_q,
+		.title = tr::ayu_DisableGlobalSearch(),
+		.getter = &AyuSettings::disableGlobalSearch,
+		.setter = &AyuSettings::setDisableGlobalSearch,
+	});
+	builder.addDividerText(tr::ayu_DisableGlobalSearchDescription());
 }
 
 const auto kMeta = BuildHelper({
