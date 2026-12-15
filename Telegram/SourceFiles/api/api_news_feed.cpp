@@ -358,7 +358,7 @@ void NewsFeed::requestForYou(int limit) {
 void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
 	if (_adsRequestId || _adsFinished || !_query.isEmpty()) {
 		return;
-	} else if (AyuSettings::getInstance().disableAds()) {
+	} else if (AyuSettings::getInstance().disableAdsStrictly()) {
 		_adsFinished = true;
 		return;
 	}

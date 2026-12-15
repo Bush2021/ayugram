@@ -734,6 +734,7 @@ void AyuSettings::validate() {
 	validateEnum(_showMessageDetailsInContextMenu, defaults._showMessageDetailsInContextMenu);
 	validateEnum(_showRepeatMessageInContextMenu, defaults._showRepeatMessageInContextMenu);
 	validateEnum(_showAddFilterInContextMenu, defaults._showAddFilterInContextMenu);
+	validateEnum(_adsMode, defaults._adsMode, 2);
 
 	validateEnum(
 		_translationProvider,
@@ -813,9 +814,9 @@ void AyuSettings::setSemiTransparentDeletedMessages(bool val) {
 	save();
 }
 
-void AyuSettings::setDisableAds(bool val) {
-	if (_disableAds.current() == val) return;
-	_disableAds = val;
+void AyuSettings::setAdsMode(AdsMode val) {
+	if (_adsMode.current() == val) return;
+	_adsMode = val;
 	save();
 }
 
@@ -1353,7 +1354,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"filtersEnabledInChats", s._filtersEnabledInChats.current()},
 		{"hideFromBlocked", s._hideFromBlocked.current()},
 		{"semiTransparentDeletedMessages", s._semiTransparentDeletedMessages.current()},
-		{"disableAds", s._disableAds.current()},
+		{"adsMode", s._adsMode.current()},
+		{"updateChannel", s._updateChannel.current()},
+		{"disableAds", s.disableAds()},
 		{"disableStories", s._disableStories.current()},
 		{"disableCustomBackgrounds", s._disableCustomBackgrounds.current()},
 		{"hidePremiumStatuses", s._hidePremiumStatuses.current()},
@@ -1470,7 +1473,16 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._filtersEnabledInChats = ValueOr(j, "filtersEnabledInChats", defaults._filtersEnabledInChats.current());
 	s._hideFromBlocked = ValueOr(j, "hideFromBlocked", defaults._hideFromBlocked.current());
 	s._semiTransparentDeletedMessages = ValueOr(j, "semiTransparentDeletedMessages", defaults._semiTransparentDeletedMessages.current());
-	s._disableAds = ValueOr(j, "disableAds", defaults._disableAds.current());
+	if (j.contains("adsMode")) {
+		s._adsMode = ValueOr(j, "adsMode", defaults._adsMode.current());
+	} else if (j.contains("disableAds")) {
+		s._adsMode = ValueOr(j, "disableAds", true)
+			? AdsMode::Strict
+			: AdsMode::Show;
+	} else {
+		s._adsMode = defaults._adsMode.current();
+	}
+	s._updateChannel = ValueOr(j, "updateChannel", defaults._updateChannel.current());
 	s._disableStories = ValueOr(j, "disableStories", defaults._disableStories.current());
 	s._disableCustomBackgrounds = ValueOr(j, "disableCustomBackgrounds", defaults._disableCustomBackgrounds.current());
 	s._hidePremiumStatuses = ValueOr(j, "hidePremiumStatuses", defaults._hidePremiumStatuses.current());
