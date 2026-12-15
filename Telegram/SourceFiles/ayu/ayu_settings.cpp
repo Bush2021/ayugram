@@ -1548,6 +1548,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"openAiTranslationSettings", s._openAiTranslationSettings},
 		{"adaptiveCoverColor", s._adaptiveCoverColor.current()},
 		{"fetchMissingMusicCovers", s._fetchMissingMusicCovers.current()},
+		{"sendUsageStatistics", s._sendUsageStatistics.current()},
 		{"improveLinkPreviews", s._improveLinkPreviews.current()},
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
@@ -1681,6 +1682,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	}
 	s._adaptiveCoverColor = ValueOr(j, "adaptiveCoverColor", defaults._adaptiveCoverColor.current());
 	s._fetchMissingMusicCovers = ValueOr(j, "fetchMissingMusicCovers", defaults._fetchMissingMusicCovers.current());
+	s._sendUsageStatistics = ValueOr(j, "sendUsageStatistics", defaults._sendUsageStatistics.current());
 	s._improveLinkPreviews = ValueOr(j, "improveLinkPreviews", defaults._improveLinkPreviews.current());
 	s._avatarCorners = ValueOr(j, "avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = ValueOr(j, "singleCornerRadius", defaults._singleCornerRadius.current());
