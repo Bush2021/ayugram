@@ -3639,7 +3639,8 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	state->submit = [=](Api::SendOptions options) {
 		state->submitLifetime.destroy();
 		const auto peers = state->box->collectSelectedRows();
-		auto comment = field->getTextWithAppliedMarkdown();
+		auto comment = AyuFeatures::TextSpacing::ForSending(
+			field->getTextWithAppliedMarkdown());
 		const auto checkPaid = [=] {
 			const auto withPaymentApproved = crl::guard(weak, [=](
 					int approved) {

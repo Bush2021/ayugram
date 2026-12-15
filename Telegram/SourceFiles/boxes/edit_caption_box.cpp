@@ -73,6 +73,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QMimeData>
 
+#include "ayu/features/text_spacing/text_spacing.h"
+
 namespace {
 
 constexpr auto kChangesDebounceTimeout = crl::time(1000);
@@ -1302,7 +1304,7 @@ void EditCaptionBox::save(int starsApproved) {
 		_controller->session().api().editMedia(
 			std::move(_preparedList),
 			(compressed ? SendMediaType::Photo : SendMediaType::File),
-			std::move(textWithTags),
+			AyuFeatures::TextSpacing::ForEditing(std::move(textWithTags)),
 			action);
 		closeAfterSave();
 		return;
