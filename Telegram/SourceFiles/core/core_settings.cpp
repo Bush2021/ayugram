@@ -101,6 +101,24 @@ constexpr auto kLanguageCodesFormat = qint32(1);
 		kMaxIvZoom);
 }
 
+constexpr auto kTranslateToLanguageKey
+	= std::string_view("translate-to-language");
+constexpr auto kSkipTranslationLanguagesKey
+	= std::string_view("skip-translation-languages");
+
+[[nodiscard]] std::vector<LanguageId> DeserializeLanguageIds(
+		const QByteArray &data) {
+	auto result = std::vector<LanguageId>();
+	const auto names = QString::fromUtf8(data).split(
+		u";"_q,
+		Qt::SkipEmptyParts);
+	result.reserve(names.size());
+	for (const auto &name : names) {
+		result.push_back(LanguageId::FromName(name));
+	}
+	return result;
+}
+
 [[nodiscard]] WindowPosition Deserialize(const QByteArray &data) {
 	QDataStream stream(data);
 	stream.setVersion(QDataStream::Qt_5_1);
@@ -1464,6 +1482,19 @@ void Settings::addFromSerialized(
 				).arg(translateToRaw));
 		}
 	}
+	if (languageCodesFormat != kLanguageCodesFormat) {
+		if (const auto stored = readPrefGeneric(kTranslateToLanguageKey)) {
+			if (!stored->isEmpty()) {
+				decodedTranslateTo = int(
+					LanguageId::FromName(QString::fromUtf8(*stored)).value);
+			}
+		}
+		if (const auto stored = readPrefGeneric(kSkipTranslationLanguagesKey)) {
+			_skipTranslationLanguages = DeserializeLanguageIds(*stored);
+		}
+	}
+	clearPref(kTranslateToLanguageKey);
+	clearPref(kSkipTranslationLanguagesKey);
 	// Older pickers offered Gusii and Teso rows that translated to gu and te.
 	if (decodedTranslateTo == int(QLocale::Gusii)) {
 		decodedTranslateTo = int(QLocale::Gujarati);
