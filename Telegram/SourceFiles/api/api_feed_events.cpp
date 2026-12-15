@@ -116,14 +116,6 @@ constexpr auto kMaxListViews = 10000;
 	return (action == u"like_post"_q) || (action == u"hide_post"_q);
 }
 
-[[nodiscard]] bool HiddenByGhost(
-		not_null<Main::Session*> session,
-		const FeedEvent &event) {
-	return (event.action != FeedAction::LikePost)
-		&& (event.action != FeedAction::HidePost)
-		&& !AyuSettings::ghost(session).sendReadMessages();
-}
-
 [[nodiscard]] FullMsgId RatedPost(const MTPDinputFeedEvent &data) {
 	const auto peer = data.vpeer().match([](const MTPDinputPeerChannel &data) {
 		return peerFromChannel(data.vchannel_id());
@@ -273,7 +265,7 @@ void FeedEvents::add(
 void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
-	if (HiddenByGhost(_session, event) || repeated(event)) {
+	if (!analyticsEnabled() || repeated(event)) {
 		return;
 	}
 	const auto eventTime = base::unixtime::now();
