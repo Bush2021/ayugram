@@ -301,6 +301,9 @@ mtpRequestId EditMessage(
 		FailCallback &&fail,
 		std::optional<MTPInputMedia> inputMedia = std::nullopt,
 		bool editCaption = true) {
+	if (item->history()->peer->isSecretChat()) {
+		return 0;
+	}
 	if (item->computeSuggestionActions()
 		== SuggestionActions::AcceptAndDecline) {
 		return SuggestMessageOrMedia(

@@ -67,6 +67,14 @@ constexpr auto kPasscodeScryptMaxMem = quint64(192) * 1024 * 1024;
 constexpr auto kPasscodeArgon2Name = "ARGON2ID";
 #endif // OPENSSL_VERSION_NUMBER >= 0x30200000L
 
+void ClearBytes(QByteArray &value) {
+	if (!value.isEmpty()) {
+		base::RandomFill(value.data(), value.size());
+		value.clear();
+		value.squeeze();
+	}
+}
+
 struct WriteEntry {
 	QString basePath;
 	QString base;
@@ -626,6 +634,7 @@ FileReadDescriptor::~FileReadDescriptor() {
 		}
 		buffer.setBuffer(nullptr);
 	}
+	ClearBytes(data);
 }
 
 EncryptedDescriptor::EncryptedDescriptor() {
@@ -646,6 +655,7 @@ EncryptedDescriptor::EncryptedDescriptor(uint32 size) {
 
 EncryptedDescriptor::~EncryptedDescriptor() {
 	finish();
+	ClearBytes(data);
 }
 
 void EncryptedDescriptor::finish() {

@@ -122,7 +122,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QClipboard>
 
 // AyuGram includes
-#include "ayu/ayu_settings.h"
+#include "ayu/secret/data_secret_chat.h"
+#include "ayu/secret/ui/secret_key_box.h"
+#include "ayu/secret/ui/secret_ttl_box.h"
+#include "ayu/ui/boxes/common_messages_box.h"
 #include "ayu/ui/utils/ayu_profile_values.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ui/text/text_entity.h"
@@ -1316,6 +1319,7 @@ private:
 	void addJoinChannelAction(not_null<ChannelData*> channel);
 	void fillUserActions(not_null<UserData*> user);
 	void fillChannelActions(not_null<ChannelData*> channel);
+	void fillSecretActions(not_null<SecretChatData*> secret);
 
 	not_null<Controller*> _controller;
 	Ui::VerticalBlocks _blocks;
@@ -3446,6 +3450,40 @@ void ActionsFiller::fillChannelActions(
 	}
 }
 
+void ActionsFiller::fillSecretActions(not_null<SecretChatData*> secret) {
+	startBlock();
+	const auto show = _controller->uiShow();
+	auto ready = secret->stateValue(
+	) | rpl::map([](SecretChatData::State state) {
+		return (state == SecretChatData::State::Ready);
+	}) | rpl::start_spawning(_wrap->lifetime());
+	AddActionButton(
+		_wrap,
+		tr::ayu_SecretChatKey(),
+		rpl::duplicate(ready),
+		[=] { show->showBox(Box(AyuSecret::SecretKeyBox, secret)); },
+		&st::ayuInfoIconLock);
+	const auto timer = AddActionButton(
+		_wrap,
+		tr::lng_manage_messages_ttl_title(),
+		rpl::duplicate(ready),
+		[=] { show->showBox(Box(AyuSecret::SecretTtlBox, secret)); },
+		&st::ayuInfoIconTimer);
+	::Settings::CreateRightLabel(
+		timer->entity(),
+		secret->session().changes().peerFlagsValue(
+			secret,
+			Data::PeerUpdate::Flag::MessagesTTL
+		) | rpl::map([=] {
+			const auto ttl = secret->messagesTTL();
+			return ttl
+				? AyuSecret::FormatTtl(ttl)
+				: tr::lng_settings_ttl_after_off(tr::now);
+		}),
+		st::infoSharedMediaButton,
+		tr::lng_manage_messages_ttl_title());
+}
+
 void ActionsFiller::fill() {
 	if (const auto user = _peer->asUser()) {
 		fillUserActions(user);
@@ -3453,6 +3491,8 @@ void ActionsFiller::fill() {
 		if (!channel->isMegagroup()) {
 			fillChannelActions(channel);
 		}
+	} else if (const auto secret = _peer->asSecretChat()) {
+		fillSecretActions(secret);
 	}
 }
 

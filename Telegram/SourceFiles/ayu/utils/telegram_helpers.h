@@ -27,6 +27,9 @@ class RpWidget;
 struct PreparedList;
 } // namespace Ui
 
+namespace Window {
+class SessionController;
+} // namespace Window
 using UsernameResolverCallback = Fn<void(const QString &, PeerData *)>;
 
 struct CustomBadge {
