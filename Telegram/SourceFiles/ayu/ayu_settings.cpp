@@ -1362,6 +1362,57 @@ void AyuSettings::setStreamerMode(bool val) {
 	save();
 }
 
+void AyuSettings::setCjkSpacingInMessages(bool val) {
+	if (_cjkSpacingInMessages.current() == val) return;
+	_cjkSpacingInMessages = val;
+	AyuUiSettings::setCjkSpacing(val);
+	save();
+}
+
+void AyuSettings::setCjkSpacingWhenSending(bool val) {
+	if (_cjkSpacingWhenSending.current() == val) return;
+	_cjkSpacingWhenSending = val;
+	save();
+}
+
+void AyuSettings::setCjkSpacingWhenEditing(bool val) {
+	if (_cjkSpacingWhenEditing.current() == val) return;
+	_cjkSpacingWhenEditing = val;
+	save();
+}
+
+void AyuSettings::setShowForwardOriginalDate(bool val) {
+	if (_showForwardOriginalDate.current() == val) return;
+	_showForwardOriginalDate = val;
+	save();
+}
+
+void AyuSettings::setLinkPreviewRules(
+		std::vector<AyuFeatures::LinkPreviewRules::Rule> val) {
+	if (_linkPreviewRules.current() == val) return;
+	_linkPreviewRules = std::move(val);
+	save();
+}
+
+void AyuSettings::setLinkOpenRules(
+		std::vector<AyuFeatures::LinkPreviewRules::OpenRule> val) {
+	if (_linkOpenRules.current() == val) return;
+	_linkOpenRules = std::move(val);
+	save();
+}
+
+void AyuSettings::setDisableAutoLoginToken(bool val) {
+	if (_disableAutoLoginToken.current() == val) return;
+	_disableAutoLoginToken = val;
+	save();
+}
+
+void AyuSettings::setDisableGlobalSearch(bool val) {
+	if (_disableGlobalSearch.current() == val) return;
+	_disableGlobalSearch = val;
+	save();
+}
+
 void to_json(nlohmann::json &j, const AyuSettings &s) {
 	auto ghostAccounts = nlohmann::json::object();
 	for (const auto &[key, value] : s._ghostAccounts) {
@@ -1466,6 +1517,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
 		{"streamerMode", s._streamerMode.current()},
+		{"cjkSpacingInMessages", s._cjkSpacingInMessages.current()},
+		{"cjkSpacingWhenSending", s._cjkSpacingWhenSending.current()},
+		{"cjkSpacingWhenEditing", s._cjkSpacingWhenEditing.current()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1594,6 +1648,9 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._avatarCorners = ValueOr(j, "avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = ValueOr(j, "singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = ValueOr(j, "streamerMode", defaults._streamerMode.current());
+	s._cjkSpacingInMessages = ValueOr(j, "cjkSpacingInMessages", defaults._cjkSpacingInMessages.current());
+	s._cjkSpacingWhenSending = ValueOr(j, "cjkSpacingWhenSending", defaults._cjkSpacingWhenSending.current());
+	s._cjkSpacingWhenEditing = ValueOr(j, "cjkSpacingWhenEditing", defaults._cjkSpacingWhenEditing.current());
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {

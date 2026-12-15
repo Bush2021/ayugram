@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 
 // AyuGram includes
+#include "ayu/features/text_spacing/text_spacing.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -540,7 +541,7 @@ mtpRequestId EditCaption(
 		Fn<void(const QString &)> fail) {
 	return EditMessage(
 		item,
-		caption,
+		AyuFeatures::TextSpacing::ForEditing(caption),
 		Data::WebPageDraft(),
 		options,
 		done,
@@ -571,7 +572,7 @@ mtpRequestId EditAlbumMedia(
 
 mtpRequestId EditTextMessage(
 		not_null<HistoryItem*> item,
-		const TextWithEntities &caption,
+		const TextWithEntities &original,
 		Data::WebPageDraft webpage,
 		SendOptions options,
 		Fn<void(mtpRequestId requestId)> done,
@@ -579,6 +580,7 @@ mtpRequestId EditTextMessage(
 		bool spoilered,
 		VideoCoverEdit videoCover,
 		std::shared_ptr<AlbumOrder> albumOrder) {
+	const auto caption = AyuFeatures::TextSpacing::ForEditing(original);
 	if (albumOrder && albumOrder->changed()) {
 		return ApplyAlbumOrder(
 			item,

@@ -152,6 +152,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_icons.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/features/text_spacing/text_spacing.h"
 #include "ayu/secret/ui/secret_chat_menu.h"
 
 
@@ -3616,7 +3617,8 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	const auto field = comment->entity();
 	state->submit = [=](Api::SendOptions options) {
 		const auto peers = state->box->collectSelectedRows();
-		auto comment = field->getTextWithAppliedMarkdown();
+		auto comment = AyuFeatures::TextSpacing::ForSending(
+			field->getTextWithAppliedMarkdown());
 		const auto checkPaid = [=] {
 			const auto withPaymentApproved = crl::guard(weak, [=](
 					int approved) {

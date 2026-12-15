@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/features/text_spacing/text_spacing.h"
 
 
 namespace HistoryView {
@@ -836,7 +837,8 @@ void ScheduledWidget::sendTextWithTags(
 	const auto webPageDraft = _composeControls->webPageDraft();
 
 	auto message = Api::MessageToSend(prepareSendAction(options));
-	message.textWithTags = std::move(textWithTags);
+	message.textWithTags = AyuFeatures::TextSpacing::ForSending(
+		std::move(textWithTags));
 	message.webPage = webPageDraft;
 
 	session().api().sendMessage(std::move(message));
