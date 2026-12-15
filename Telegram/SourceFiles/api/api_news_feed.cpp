@@ -369,7 +369,7 @@ void NewsFeed::resumeAfterPrepend() {
 void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
 	if (_adsRequestId || !_query.isEmpty()) {
 		return;
-	} else if (AyuSettings::getInstance().disableAds()) {
+	} else if (AyuSettings::getInstance().disableAdsStrictly()) {
 		done(Data::SponsoredForNews());
 		return;
 	}
@@ -385,6 +385,12 @@ void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
 		CloseNewsOnError(_session, error);
 		done(Data::SponsoredForNews());
 	}).handleAllErrors().send();
+}
+
+void NewsFeed::resetAds() {
+	if (_adsRequestId) {
+		_api.request(base::take(_adsRequestId)).cancel();
+	}
 }
 
 bool NewsFeed::newDue() const {

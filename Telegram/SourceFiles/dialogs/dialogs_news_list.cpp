@@ -215,6 +215,24 @@ NewsList::NewsList(
 , _timeTimer([=] { update(); }) {
 	setMouseTracking(true);
 
+	AyuSettings::getInstance().adsModeChanges(
+	) | rpl::on_next([=] {
+		if (!_feed) {
+			return;
+		}
+		_feed->resetAds();
+		_adsReach = 0;
+		mutate([&] {
+			for (auto &ads : _ads) {
+				ads = Ads{ .rows = ads.rows };
+			}
+			if (_ads.empty() && _query.isEmpty()) {
+				_ads.emplace_back();
+			}
+		});
+		checkAdsRefill();
+	}, lifetime());
+
 	Lang::Updated(
 	) | rpl::on_next([=] {
 		invalidateRows();
