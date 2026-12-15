@@ -73,6 +73,9 @@ ComposeAiRewrite::~ComposeAiRewrite() {
 }
 
 void ComposeAiRewrite::setPeer(PeerData *peer) {
+	if (peer && peer->isSecretChat()) {
+		peer = nullptr;
+	}
 	if (_peer == peer) {
 		return;
 	}

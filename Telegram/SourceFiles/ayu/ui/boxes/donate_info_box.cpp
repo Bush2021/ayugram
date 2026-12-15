@@ -6,7 +6,6 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/boxes/donate_info_box.h"
 
-#include "ayu/utils/rc_manager.h"
 #include "core/ui_integration.h"
 #include "data/data_session.h"
 #include "info/channel_statistics/earn/earn_icons.h"
@@ -172,10 +171,9 @@ void FillDonateInfoBox(
 		.margin = st::channelEarnCurrencyLearnMargins,
 	});
 
-	const auto &rc = RCManager::getInstance();
-	const auto dollarAmount = rc.donateAmountUsd().prepend('$');
-	const auto tonAmount = rc.donateAmountTon();
-	const auto rubleAmount = rc.donateAmountRub().append(u"₽"_q);
+	const auto dollarAmount = u"$5.00"_q;
+	const auto tonAmount = u"4.25"_q;
+	const auto rubleAmount = u"403₽"_q;
 
 	const auto innerText = tr::marked()
 		.append(tonSymbol)
@@ -200,7 +198,7 @@ void FillDonateInfoBox(
 
 	Ui::AddSkip(box->verticalLayout());
 
-	const auto username = rc.donateUsername();
+	const auto username = u"@ayugramOwner"_q;
 	auto usernameTrimmed = username;
 	if (usernameTrimmed.startsWith('@')) {
 		usernameTrimmed.remove(0, 1);

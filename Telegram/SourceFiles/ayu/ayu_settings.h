@@ -428,9 +428,10 @@ public:
 	[[nodiscard]] bool roundConfirmation() const { return _roundConfirmation.current(); }
 	[[nodiscard]] TranslationProvider translationProvider() const { return _translationProvider.current(); }
 	[[nodiscard]] bool adaptiveCoverColor() const { return _adaptiveCoverColor.current(); }
+	[[nodiscard]] bool usageStatisticsAllowed(not_null<Main::Session*> session) const;
+	[[nodiscard]] rpl::producer<bool> usageStatisticsAllowedValue(
+		not_null<Main::Session*> session) const;
 	[[nodiscard]] bool improveLinkPreviews() const { return _improveLinkPreviews.current(); }
-	[[nodiscard]] bool crashReporting() const { return _crashReporting.current(); }
-	[[nodiscard]] bool reduceNetworkActivity() const { return _reduceNetworkActivity.current(); }
 	[[nodiscard]] int avatarCorners() const { return _avatarCorners.current(); }
 	[[nodiscard]] bool singleCornerRadius() const { return _singleCornerRadius.current(); }
 	[[nodiscard]] bool streamerMode() const { return _streamerMode.current(); }
@@ -522,8 +523,6 @@ public:
 	void setTranslationProvider(TranslationProvider val);
 	void setAdaptiveCoverColor(bool val);
 	void setImproveLinkPreviews(bool val);
-	void setCrashReporting(bool val);
-	void setReduceNetworkActivity(bool val);
 	void setAvatarCorners(int val);
 	void setSingleCornerRadius(bool val);
 	void setStreamerMode(bool val);
@@ -703,10 +702,6 @@ public:
 	[[nodiscard]] rpl::producer<bool> adaptiveCoverColorChanges() const { return _adaptiveCoverColor.changes(); }
 	[[nodiscard]] rpl::producer<bool> improveLinkPreviewsValue() const { return _improveLinkPreviews.value(); }
 	[[nodiscard]] rpl::producer<bool> improveLinkPreviewsChanges() const { return _improveLinkPreviews.changes(); }
-	[[nodiscard]] rpl::producer<bool> crashReportingValue() const { return _crashReporting.value(); }
-	[[nodiscard]] rpl::producer<bool> crashReportingChanges() const { return _crashReporting.changes(); }
-	[[nodiscard]] rpl::producer<bool> reduceNetworkActivityValue() const { return _reduceNetworkActivity.value(); }
-	[[nodiscard]] rpl::producer<bool> reduceNetworkActivityChanges() const { return _reduceNetworkActivity.changes(); }
 	[[nodiscard]] rpl::producer<int> avatarCornersValue() const { return _avatarCorners.value(); }
 	[[nodiscard]] rpl::producer<int> avatarCornersChanges() const { return _avatarCorners.changes(); }
 	[[nodiscard]] rpl::producer<bool> singleCornerRadiusValue() const { return _singleCornerRadius.value(); }
@@ -809,8 +804,6 @@ private:
 	rpl::variable<TranslationProvider> _translationProvider = TranslationProvider::Telegram;
 	rpl::variable<bool> _adaptiveCoverColor = true;
 	rpl::variable<bool> _improveLinkPreviews = false;
-	rpl::variable<bool> _crashReporting = true;
-	rpl::variable<bool> _reduceNetworkActivity = false;
 	rpl::variable<int> _avatarCorners = 23;
 	rpl::variable<bool> _singleCornerRadius = false;
 	rpl::variable<bool> _streamerMode = false;

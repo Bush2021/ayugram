@@ -77,6 +77,8 @@ public:
 	[[nodiscard]] bool isQuitPrevent();
 
 private:
+	[[nodiscard]] bool analyticsEnabled() const;
+	void discardAnalytics();
 	uint64 hold(const FeedEvent &event, TimeId eventTime);
 	[[nodiscard]] bool repeated(const FeedEvent &event);
 	void push(MTPInputFeedEvent &&event);
@@ -111,6 +113,7 @@ private:
 	base::flat_map<uint64, MTPInputFeedEvent> _held;
 	base::flat_set<FullMsgId> _listViews;
 	base::flat_map<uint64, rpl::lifetime> _timed;
+	rpl::lifetime _lifetime;
 
 };
 

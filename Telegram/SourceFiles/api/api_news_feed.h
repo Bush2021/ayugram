@@ -66,6 +66,7 @@ public:
 	void requestNext(int limit = kNewsFeedPerPage, bool refresh = false);
 	void resumeAfterPrepend();
 	void requestAds(Fn<void(Data::SponsoredForNews&&)> done);
+	void resetAds();
 
 	[[nodiscard]] bool newDue() const;
 	[[nodiscard]] bool loading() const;
