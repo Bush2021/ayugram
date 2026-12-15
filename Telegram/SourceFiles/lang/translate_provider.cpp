@@ -56,6 +56,7 @@ std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 	const auto provider = ResolveTranslateProvider();
 	switch (provider) {
 	case TranslationProvider::Google:
+	case TranslationProvider::OpenAI:
 	case TranslationProvider::Yandex:
 	case TranslationProvider::Microsoft:
 		return CreateAyuTranslateProvider(session, provider);

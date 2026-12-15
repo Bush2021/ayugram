@@ -6,6 +6,7 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
+#include "core/version.h"
 #include "ayu/libs/json.hpp"
 #include "ayu/libs/json_ext.hpp"
 #include "rpl/lifetime.h"
@@ -18,6 +19,10 @@
 namespace Main {
 class Session;
 } // namespace Main
+
+namespace Core {
+class Settings;
+}
 
 enum class PeerIdDisplay {
 	Hidden = 0,
@@ -44,6 +49,7 @@ enum class TranslationProvider {
 	Yandex = 2,
 	Native = 3,
 	Microsoft = 4,
+	OpenAI = 5,
 };
 
 enum class SendWithoutSoundOption {
@@ -77,6 +83,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(TranslationProvider, {
 	{TranslationProvider::Yandex, "yandex"},
 	{TranslationProvider::Native, "native"},
 	{TranslationProvider::Microsoft, "microsoft"},
+	{TranslationProvider::OpenAI, "openai"},
 })
 
 NLOHMANN_JSON_SERIALIZE_ENUM(SendWithoutSoundOption, {
@@ -247,6 +254,60 @@ private:
 void to_json(nlohmann::json &j, const MessageShotSettings &s);
 void from_json(const nlohmann::json &j, MessageShotSettings &s);
 
+class OpenAiTranslationSettings {
+public:
+	[[nodiscard]] static QString DefaultModel();
+	[[nodiscard]] static QString DefaultApiBaseOrEndpoint();
+	[[nodiscard]] static QString DefaultSystemPrompt();
+	[[nodiscard]] static QString DefaultPromptTemplate();
+	[[nodiscard]] static std::string_view ApiKeyPref();
+
+	[[nodiscard]] const QString &model() const { return _model.current(); }
+	[[nodiscard]] const QString &apiBaseOrEndpoint() const { return _apiBaseOrEndpoint.current(); }
+	[[nodiscard]] const QString &apiKey() const { return _apiKey.current(); }
+	[[nodiscard]] const QString &systemPrompt() const { return _systemPrompt.current(); }
+	[[nodiscard]] const QString &promptTemplate() const { return _promptTemplate.current(); }
+
+	void setModel(const QString &val);
+	void setApiBaseOrEndpoint(const QString &val);
+	void setApiKey(const QString &val);
+	void setSystemPrompt(const QString &val);
+	void setPromptTemplate(const QString &val);
+	void apply(
+		const QString &model,
+		const QString &apiBaseOrEndpoint,
+		const QString &apiKey,
+		const QString &systemPrompt,
+		const QString &promptTemplate);
+	[[nodiscard]] bool loadApiKey(Core::Settings &settings);
+	void finishApiKeyMigration();
+
+	[[nodiscard]] rpl::producer<QString> modelValue() const { return _model.value(); }
+	[[nodiscard]] rpl::producer<QString> apiBaseOrEndpointValue() const { return _apiBaseOrEndpoint.value(); }
+	[[nodiscard]] rpl::producer<QString> apiKeyValue() const { return _apiKey.value(); }
+	[[nodiscard]] rpl::producer<QString> systemPromptValue() const { return _systemPrompt.value(); }
+	[[nodiscard]] rpl::producer<QString> promptTemplateValue() const { return _promptTemplate.value(); }
+
+	friend void to_json(nlohmann::json &j, const OpenAiTranslationSettings &s);
+	friend void from_json(const nlohmann::json &j, OpenAiTranslationSettings &s);
+
+private:
+	friend class AyuSettings;
+	friend class Core::Settings;
+	void writeApiKey(Core::Settings &settings) const;
+
+	rpl::variable<QString> _model = DefaultModel();
+	rpl::variable<QString> _apiBaseOrEndpoint = DefaultApiBaseOrEndpoint();
+	rpl::variable<QString> _apiKey;
+	rpl::variable<QString> _systemPrompt = DefaultSystemPrompt();
+	rpl::variable<QString> _promptTemplate = DefaultPromptTemplate();
+	bool _apiKeyNeedsMigration = false;
+
+};
+
+void to_json(nlohmann::json &j, const OpenAiTranslationSettings &s);
+void from_json(const nlohmann::json &j, OpenAiTranslationSettings &s);
+
 class AyuSettings {
 public:
 	AyuSettings(const AyuSettings &) = delete;
@@ -269,6 +330,8 @@ public:
 
 	[[nodiscard]] MessageShotSettings &messageShotSettings() { return _messageShotSettings; }
 	[[nodiscard]] const MessageShotSettings &messageShotSettings() const { return _messageShotSettings; }
+	[[nodiscard]] OpenAiTranslationSettings &openAiTranslationSettings() { return _openAiTranslationSettings; }
+	[[nodiscard]] const OpenAiTranslationSettings &openAiTranslationSettings() const { return _openAiTranslationSettings; }
 
 	void addShadowBan(int64 id);
 	void removeShadowBan(int64 id);
@@ -750,6 +813,7 @@ private:
 	rpl::variable<bool> _useGlobalGhostMode = true;
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;
 
+	OpenAiTranslationSettings _openAiTranslationSettings;
 	MessageShotSettings _messageShotSettings;
 
 };

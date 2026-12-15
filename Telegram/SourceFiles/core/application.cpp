@@ -588,6 +588,11 @@ void Application::startDomain() {
 
 void Application::startSettingsAndBackground() {
 	Local::rewriteSettingsIfNeeded();
+	auto &openAiSettings = AyuSettings::getInstance().openAiTranslationSettings();
+	if (openAiSettings.loadApiKey(settings())) {
+		saveSettings();
+		openAiSettings.finishApiKeyMigration();
+	}
 	Window::Theme::Background()->start();
 	checkSystemDarkMode();
 	Ui::SetScreenReaderModeDisabled(

@@ -1599,6 +1599,21 @@ void Settings::writePrefImpl<QByteArray>(
 	writePrefGeneric(key, value);
 }
 
+template <>
+std::optional<QString> Settings::readPrefImpl<QString>(std::string_view key) {
+	if (const auto data = readPrefGeneric(key)) {
+		return QString::fromUtf8(*data);
+	}
+	return {};
+}
+
+template <>
+void Settings::writePrefImpl<QString>(
+		std::string_view key,
+		QString value) {
+	writePrefGeneric(key, value.toUtf8());
+}
+
 void Settings::setPlainMode(bool value) {
 	if (_plainMode.current() == value) {
 		return;
@@ -1947,6 +1962,7 @@ void Settings::resetOnLastLogout() {
 	const auto srDisabled = readPref<bool>(kScreenReaderModeDisabledKey);
 	const auto translateChosen = readPref<bool>(kTranslateButtonChosenKey);
 	_prefs.clear();
+	AyuSettings::getInstance().openAiTranslationSettings().writeApiKey(*this);
 	if (srDisabled) {
 		writePref<bool>(kScreenReaderModeDisabledKey, true);
 	}
