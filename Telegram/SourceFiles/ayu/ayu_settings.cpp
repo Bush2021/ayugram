@@ -770,6 +770,7 @@ void AyuSettings::validate() {
 	validateEnum(_showRepeatMessageInContextMenu, defaults._showRepeatMessageInContextMenu);
 	validateEnum(_showAddFilterInContextMenu, defaults._showAddFilterInContextMenu);
 	validateEnum(_adsMode, defaults._adsMode, 2);
+	validateEnum(_updateChannel, defaults._updateChannel, 2);
 
 	validateEnum(
 		_translationProvider,
@@ -853,6 +854,16 @@ void AyuSettings::setAdsMode(AdsMode val) {
 	if (_adsMode.current() == val) return;
 	_adsMode = val;
 	save();
+}
+
+void AyuSettings::setUpdateChannel(UpdateChannel val) {
+	if (_updateChannel.current() == val) return;
+	_updateChannel = val;
+	save();
+}
+
+void AyuSettings::setDisableAds(bool val) {
+	setAdsMode(val ? AdsMode::Strict : AdsMode::Show);
 }
 
 void AyuSettings::setDisableStories(bool val) {

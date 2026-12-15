@@ -1,0 +1,39 @@
+name: Sync update feed
+
+on:
+  release:
+    types: [published, unpublished, deleted, edited]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+
+  sync:
+    name: Sync update feed
+    # The nightly and updates prereleases are written by the publish jobs.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.release.tag_name != 'nightly'
+        && github.event.release.tag_name != 'updates')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: update-feed
+      cancel-in-progress: false
+      queue: max
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      # A release event runs the workflow of the release's commit. The
+      # script comes from the default branch, so an old release does not
+      # run an old script on the current feed.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+
+      - name: Sync
+        run: python3 .github/scripts/releases.py sync --sha "$GITHUB_SHA"

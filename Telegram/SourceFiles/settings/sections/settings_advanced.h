@@ -24,6 +24,10 @@ class Controller;
 class SessionController;
 } // namespace Window
 
+namespace Settings::Builder {
+class SectionBuilder;
+} // namespace Settings::Builder
+
 namespace Settings {
 
 [[nodiscard]] Type AdvancedId();
@@ -34,6 +38,7 @@ void SetupConnectionType(
 	not_null<Ui::VerticalLayout*> container);
 bool HasUpdate();
 void SetupUpdate(not_null<Ui::VerticalLayout*> container);
+void BuildVersionAndUpdates(Builder::SectionBuilder &builder);
 void SetupWindowTitleContent(
 	Window::SessionController *controller,
 	not_null<Ui::VerticalLayout*> container);

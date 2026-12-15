@@ -6,6 +6,8 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/settings/settings_main.h"
 
+#include "settings/sections/settings_main.h"
+#include "settings/sections/settings_advanced.h"
 #include "lang_auto.h"
 #include "ayu/ui/settings/settings_appearance.h"
 #include "ayu/ui/settings/settings_ayu.h"
@@ -90,7 +92,6 @@ void BuildVersionInfo(SectionBuilder &builder) {
 			.align = style::al_top,
 		};
 	});
-}
 
 void BuildCategories(SectionBuilder &builder) {
 	builder.addSkip();
@@ -198,6 +199,7 @@ const auto kMeta = BuildHelper({
 	BuildLogo(builder);
 	builder.addSkip();
 	BuildVersionInfo(builder);
+	BuildVersionAndUpdates(builder);
 	BuildCategories(builder);
 	BuildLinks(builder);
 });
