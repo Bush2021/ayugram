@@ -139,6 +139,67 @@ const auto kRegDateBotUsername = u"exteraAuthBot"_q;
 constexpr auto kRegDateBotFallbackId = 6247153446LL;
 const auto kRegDateBotFallbackUsername = u"ayugrambot"_q;
 
+[[nodiscard]] TextWithEntities LocalRegistrationEstimate(
+		not_null<UserData*> user) {
+	using AyuFeatures::RegistrationDate::Bound;
+	const auto estimate = AyuFeatures::RegistrationDate::EstimateForUser(
+		uint64(getBareID(user)));
+	const auto parsed = base::unixtime::parse(estimate.date).date();
+	const auto date = tr::marked(
+		langMonthOfYearFull(parsed.month(), parsed.year()));
+	if (user->isSelf()) {
+		switch (estimate.bound) {
+		case Bound::Before:
+			return tr::ayu_CreationDateSelfEarlier(
+				tr::now,
+				lt_item,
+				date,
+				tr::rich);
+		case Bound::After:
+			return tr::ayu_CreationDateSelfLater(
+				tr::now,
+				lt_item,
+				date,
+				tr::rich);
+		case Bound::Around:
+			break;
+		}
+		return tr::ayu_CreationDateSelfApproximately(
+			tr::now,
+			lt_item,
+			date,
+			tr::rich);
+	}
+	const auto name = tr::marked(user->name());
+	switch (estimate.bound) {
+	case Bound::Before:
+		return tr::ayu_CreationDateUserEarlier(
+			tr::now,
+			lt_item1,
+			name,
+			lt_item2,
+			date,
+			tr::rich);
+	case Bound::After:
+		return tr::ayu_CreationDateUserLater(
+			tr::now,
+			lt_item1,
+			name,
+			lt_item2,
+			date,
+			tr::rich);
+	case Bound::Around:
+		break;
+	}
+	return tr::ayu_CreationDateUserApproximately(
+		tr::now,
+		lt_item1,
+		name,
+		lt_item2,
+		date,
+		tr::rich);
+}
+
 const auto kZalgoPattern = u"\\p{Mn}{3,}"
 	u"|[\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}\\x{200E}\\x{200F}\\x{061C}]"_q;
 
