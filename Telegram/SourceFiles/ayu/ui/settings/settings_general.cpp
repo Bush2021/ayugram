@@ -320,7 +320,7 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 				const auto save = [=](int index) {
 					const auto option = availableOptions[index].first;
-					AyuSettings::getInstance().setTranslationProvider(option);
+					SelectTranslationProvider(controller, option);
 
 					if constexpr (Platform::IsMac()) {
 						if (option == TranslationProvider::Native) {
@@ -484,6 +484,13 @@ void BuildQoLToggles(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::improveLinkPreviews,
 		.setter = &AyuSettings::setImproveLinkPreviews,
 	});
+	ayu.addSettingToggle({
+		.id = u"ayu/fetchMissingMusicCovers"_q,
+		.title = tr::ayu_FetchMissingMusicCovers(),
+		.getter = &AyuSettings::fetchMissingMusicCovers,
+		.setter = &AyuSettings::setFetchMissingMusicCovers,
+	});
+	builder.addDividerText(tr::ayu_FetchMissingMusicCoversDescription());
 	ayu.addCollapsibleToggle({
 		.id = u"ayu/confirmations"_q,
 		.title = tr::ayu_ConfirmationsTitle(),
