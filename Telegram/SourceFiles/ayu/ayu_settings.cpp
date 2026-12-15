@@ -1520,6 +1520,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"cjkSpacingInMessages", s._cjkSpacingInMessages.current()},
 		{"cjkSpacingWhenSending", s._cjkSpacingWhenSending.current()},
 		{"cjkSpacingWhenEditing", s._cjkSpacingWhenEditing.current()},
+		{"showForwardOriginalDate", s._showForwardOriginalDate.current()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1651,6 +1652,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._cjkSpacingInMessages = ValueOr(j, "cjkSpacingInMessages", defaults._cjkSpacingInMessages.current());
 	s._cjkSpacingWhenSending = ValueOr(j, "cjkSpacingWhenSending", defaults._cjkSpacingWhenSending.current());
 	s._cjkSpacingWhenEditing = ValueOr(j, "cjkSpacingWhenEditing", defaults._cjkSpacingWhenEditing.current());
+	s._showForwardOriginalDate = ValueOr(j, "showForwardOriginalDate", defaults._showForwardOriginalDate.current());
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
