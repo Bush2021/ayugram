@@ -130,6 +130,7 @@ public:
 	void updateFilter(QString filter = QString());
 	[[nodiscard]] bool isFilterEmpty() const;
 	void selectActive();
+	[[nodiscard]] bool hasKeyboardActive() const;
 
 	rpl::producer<Ui::ScrollToRequest> scrollToRequests() const;
 	rpl::producer<> searchRequests() const;
@@ -229,6 +230,7 @@ private:
 	int _rowHeight = 0;
 	int _columnCount = 4;
 	int _active = -1;
+	bool _activeByKeyboard = false;
 	int _upon = -1;
 	int _visibleTop = 0;
 
@@ -438,7 +440,10 @@ void ShareBox::prepare() {
 		if (_topics) {
 			_topics->choose();
 		} else if (modifiers.testFlag(Qt::ControlModifier)
-			|| modifiers.testFlag(Qt::MetaModifier)) {
+			|| modifiers.testFlag(Qt::MetaModifier)
+			|| (_hasSelected
+				&& _select->getQuery().isEmpty()
+				&& !_inner->hasKeyboardActive())) {
 			submit({});
 		} else {
 			_inner->selectActive();
@@ -1151,6 +1156,7 @@ int ShareBox::Inner::displayedChatsCount() const {
 }
 
 void ShareBox::Inner::activateSkipColumn(int direction) {
+	_activeByKeyboard = true;
 	if (_active < 0) {
 		if (direction > 0) {
 			setActive(0);
@@ -1679,6 +1685,7 @@ int ShareBox::Inner::restingIndexAt(QPoint pos) const {
 void ShareBox::Inner::mousePressEvent(QMouseEvent *e) {
 	if (e->button() == Qt::LeftButton) {
 		updateUpon(e->pos());
+		_activeByKeyboard = false;
 		if (hasStoryRepost() && _upon == 0) {
 			const auto callback = _descriptor.repostStoryCallback;
 			_show->hideLayer();
@@ -1755,6 +1762,10 @@ void ShareBox::Inner::paintStoryRepost(QPainter &p) {
 		2,
 		style::al_top,
 		0, -1, 0, true);
+}
+
+bool ShareBox::Inner::hasKeyboardActive() const {
+	return _activeByKeyboard && (_active >= 0);
 }
 
 void ShareBox::Inner::resizeEvent(QResizeEvent *e) {
