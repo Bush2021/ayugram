@@ -34,6 +34,10 @@ struct ClickContext;
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
 
+namespace AyuFeatures {
+class SelectBetween;
+} // namespace AyuFeatures
+
 namespace Data {
 struct Group;
 } // namespace Data
@@ -200,6 +204,8 @@ public:
 	[[nodiscard]] auto getSelectedEphemeral() const
 		-> std::vector<not_null<HistoryItem*>>;
 	[[nodiscard]] bool hasSelectedItems() const;
+	[[nodiscard]] bool canSelectBetween();
+	void selectBetween();
 	[[nodiscard]] HistoryView::SelectionModeResult inSelectionMode() const;
 	[[nodiscard]] HistoryView::SelectionModeResult inSelectionMode(
 		const Element *view) const;
@@ -752,6 +758,7 @@ private:
 	[[nodiscard]] const std::vector<CollapseGap> &collapseGaps() const;
 
 	std::unique_ptr<Ui::ThanosEffectController> _thanosController;
+	std::unique_ptr<AyuFeatures::SelectBetween> _selectBetween;
 
 };
 

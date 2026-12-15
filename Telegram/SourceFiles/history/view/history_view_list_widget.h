@@ -37,6 +37,9 @@ struct HistorySelectedTextParts;
 namespace Api {
 struct ReadMetricTag;
 } // namespace Api
+namespace AyuFeatures {
+class SelectBetween;
+} // namespace AyuFeatures
 
 namespace Main {
 class Session;
@@ -426,6 +429,8 @@ public:
 	void selectItemsUpTo(not_null<HistoryItem*> item);
 	[[nodiscard]] bool canSelectItemsUpTo(
 		not_null<HistoryItem*> item) const;
+	[[nodiscard]] bool canSelectBetween() const;
+	void selectBetween();
 	void showEditCaptionUploadLayer(not_null<HistoryItem*> item);
 	void setChooseReportReason(Data::ReportInput reportInput);
 	void clearChooseReportReason();
@@ -1228,6 +1233,7 @@ private:
 
 	crl::time _firstContentDeadline = 0;
 	rpl::lifetime _viewerLifetime;
+	std::unique_ptr<AyuFeatures::SelectBetween> _selectBetween;
 
 };
 

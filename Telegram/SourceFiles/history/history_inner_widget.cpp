@@ -428,6 +428,20 @@ HistoryInner::HistoryInner(
 , _scrollDateCheck([this] { scrollDateCheck(); })
 , _scrollDateHideTimer([this] { scrollDateHideByTimer(); }) {
 	hide();
+	_selectBetween = std::make_unique<AyuFeatures::SelectBetween>(
+		&session(),
+		[=](Data::MessagePosition around, int before, int after) {
+			return Data::HistoryMessagesViewer(_history, around, before, after);
+		},
+		[=](not_null<HistoryItem*> a, not_null<HistoryItem*> b) {
+			return (a->history() != b->history())
+				? (a->history() == _migrated)
+				: (a->position() < b->position());
+		},
+		[](not_null<HistoryItem*> item) {
+			return !isMessageHidden(item) && item->canBeSelected();
+		},
+		[=] { _widget->updateTopBarSelection(); });
 	_history->delegateMixin()->setCurrent(this);
 	if (_migrated) {
 		_migrated->delegateMixin()->setCurrent(this);
@@ -6298,6 +6312,35 @@ void HistoryInner::changeSelectionAsGroup(
 			removeFromSelection(toItems, other);
 		}
 	}
+}
+
+bool HistoryInner::canSelectBetween() {
+	return _selectBetween->update(hasSelectRestriction()
+		? HistoryItemsList()
+		: HistoryItemsList(_selected.begin(), _selected.end()));
+}
+
+void HistoryInner::selectBetween() {
+	if (!canSelectBetween()) {
+		return;
+	}
+	_selectBetween->select([=](std::optional<MessageIdsList> ids) {
+		if (!ids) {
+			_controller->showToast(tr::ayu_SelectBetweenLimit(
+				tr::now,
+				lt_count,
+				int(MaxSelectedItems)));
+			return;
+		}
+		for (const auto &id : *ids) {
+			if (const auto item = session().data().message(id)) {
+				addToSelection(&_selected, item);
+			}
+		}
+		_accessibilitySelectionAnchor = nullptr;
+		update();
+		_widget->updateTopBarSelection();
+	});
 }
 
 void HistoryInner::setAccessibilityFocusedItem(

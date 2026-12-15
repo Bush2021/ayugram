@@ -113,6 +113,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
+#include "ayu/features/message_selection/select_between.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -627,6 +628,19 @@ ListWidget::ListWidget(
 		[=](const QCursor &cursor) { setCursor(cursor); },
 		[=] { mouseActionUpdate(QCursor::pos()); setCursor(_cursor); },
 		[=] { return window()->isActiveWindow(); }) {
+	_selectBetween = std::make_unique<AyuFeatures::SelectBetween>(
+		_session,
+		[=](Data::MessagePosition around, int before, int after) {
+			return _delegate->listSource(around, before, after);
+		},
+		[=](not_null<HistoryItem*> a, not_null<HistoryItem*> b) {
+			return _delegate->listIsLessInOrder(a, b);
+		},
+		[=](not_null<HistoryItem*> item) {
+			return !isMessageHidden(item)
+				&& _delegate->listIsItemGoodForSelection(item);
+		},
+		[=] { pushSelectedItems(); });
 	setAttribute(Qt::WA_AcceptTouchEvents);
 	setMouseTracking(true);
 	setAccessibleName(tr::lng_sr_message_list(tr::now));
@@ -2385,6 +2399,41 @@ void ListWidget::selectItemsUpTo(not_null<HistoryItem*> item) {
 	}
 	pushSelectedItems();
 	update();
+}
+
+bool ListWidget::canSelectBetween() const {
+	auto selected = HistoryItemsList();
+	if (!hasSelectRestriction()) {
+		for (const auto &entry : _selected) {
+			if (const auto item = session().data().message(entry.first)) {
+				selected.push_back(item);
+			}
+		}
+	}
+	return _selectBetween->update(std::move(selected));
+}
+
+void ListWidget::selectBetween() {
+	if (!canSelectBetween()) {
+		return;
+	}
+	_selectBetween->select([=](std::optional<MessageIdsList> ids) {
+		if (!ids) {
+			_delegate->listUiShow()->showToast(tr::ayu_SelectBetweenLimit(
+				tr::now,
+				lt_count,
+				int(MaxSelectedItems)));
+			return;
+		}
+		for (const auto &id : *ids) {
+			if (const auto item = session().data().message(id)) {
+				addToSelection(_selected, item);
+			}
+		}
+		_accessibilitySelectionAnchor = nullptr;
+		pushSelectedItems();
+		update();
+	});
 }
 
 void ListWidget::showEditCaptionUploadLayer(not_null<HistoryItem*> item) {
