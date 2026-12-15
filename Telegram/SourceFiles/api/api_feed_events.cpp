@@ -265,7 +265,7 @@ void FeedEvents::add(
 void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
-	if (repeated(event)) {
+	if (!analyticsEnabled() || repeated(event)) {
 		return;
 	}
 	const auto eventTime = base::unixtime::now();
