@@ -3429,6 +3429,13 @@ void ActionsFiller::fillUserActions(not_null<UserData*> user) {
 	if (!user->isSelf()) {
 		addEditContactAction(user);
 		addDeleteContactAction(user);
+		const auto controller = _controller->parentController();
+		AddActionButton(
+			_wrap,
+			tr::ayu_CommonMessages(),
+			CommonGroupsCountValue(user) | rpl::map(rpl::mappers::_1 > 0),
+			[=] { AyuUi::ShowCommonMessagesBox(controller, user); },
+			&st::infoIconMediaGroup);
 	}
 	if (CanReportBot(user)) {
 		addBotCommandActions(user);
