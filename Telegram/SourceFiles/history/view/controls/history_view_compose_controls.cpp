@@ -5865,7 +5865,9 @@ void ComposeControls::updateControlsVisibility() {
 	const auto hide = hideExtraButtons()
 		|| isEditingMessage()
 		|| textExceedsMaxSize();
-	const auto showGiftToUser = (_mode == Mode::Normal) && !hide;
+	const auto showGiftToUser = (_mode == Mode::Normal)
+		&& !hide
+		&& settings.showGiftButtonInMessageField();
 	if (_botCommandStart) {
 		_botCommandStart->setVisible(_botCommandShown
 			&& settings.showCommandsButtonInMessageField());
