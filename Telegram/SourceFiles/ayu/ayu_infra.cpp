@@ -59,7 +59,6 @@ void InitTranslator() {
 
 void InitIcon() {
 #ifdef Q_OS_WIN
-	AyuAssets::loadAppIco();
 	reloadAppIconFromTaskBar();
 #endif
 }

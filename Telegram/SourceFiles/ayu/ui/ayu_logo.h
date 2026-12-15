@@ -21,7 +21,7 @@ const auto CHIBI_ICON = u"chibi"_q;
 const auto CHIBI2_ICON = u"chibi2"_q;
 const auto EXTERA2_ICON = u"extera2"_q;
 
-void loadAppIco();
+[[nodiscard]] bool loadAppIco();
 [[nodiscard]] QString appIcoPath();
 
 [[nodiscard]] QImage loadPreview(const QString &name);
