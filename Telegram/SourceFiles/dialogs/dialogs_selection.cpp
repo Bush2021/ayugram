@@ -52,6 +52,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Dialogs {
 namespace {
 
+[[nodiscard]] bool IsSecretChat(History *history) {
+	return history->peer->isSecretChat();
+}
+
 [[nodiscard]] bool CanBlock(not_null<History*> history) {
 	const auto user = history->peer->asUser();
 	return user
@@ -174,7 +178,8 @@ bool Selection::canDragToField() const {
 void Selection::prepareDrag(
 		not_null<IndexedList*> list,
 		not_null<QMimeData*> data) {
-	if (_controller->session().data().chatsFilters().has()) {
+	if (_controller->session().data().chatsFilters().has()
+		&& ranges::none_of(_selected, IsSecretChat)) {
 		_folderDrag = PrepareSelectedChatsDrag(
 			_controller,
 			_inner->filterId(),
@@ -516,19 +521,21 @@ void Selection::showMenu(std::optional<QPoint> mousePosition) {
 	const auto source = mousePosition ? Source::Mouse : Source::Keyboard;
 	_actions->fillMenu(_menu.get(), source);
 	const auto add = Ui::Menu::CreateAddActionCallback(_menu);
-	add({
-		.text = tr::lng_filters_title(tr::now),
-		.handler = nullptr,
-		.icon = &st::menuIconAddToFolder,
-		.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
-			FillSelectedChatsFilterMenu(
-				_controller,
-				menu,
-				{ _selected.begin(), _selected.end() },
-				[=] { clear(); });
-		},
-		.submenuSt = &st::foldersMenu,
-	});
+	if (ranges::none_of(_selected, IsSecretChat)) {
+		add({
+			.text = tr::lng_filters_title(tr::now),
+			.handler = nullptr,
+			.icon = &st::menuIconAddToFolder,
+			.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
+				FillSelectedChatsFilterMenu(
+					_controller,
+					menu,
+					{ _selected.begin(), _selected.end() },
+					[=] { clear(); });
+			},
+			.submenuSt = &st::foldersMenu,
+		});
+	}
 	if (allowed(Operation::Clear)) {
 		add(
 			tr::lng_profile_clear_history(tr::now),
@@ -655,7 +662,9 @@ std::vector<Ui::ActionBarItem> Selection::actions() {
 		});
 	}
 	if (ranges::all_of(_selected, [](History *history) {
-		return history->folderKnown() && !history->fixedOnTopIndex();
+		return history->folderKnown()
+			&& !history->fixedOnTopIndex()
+			&& !IsSecretChat(history);
 	})) {
 		const auto filterId = _inner->filterId();
 		const auto pinned = ranges::all_of(_selected, [=](History *history) {
@@ -786,7 +795,7 @@ void Selection::confirm(Operation operation) {
 		? block.size()
 		: selected.size();
 	const auto leave = ranges::any_of(_selected, [](History *history) {
-		return !history->peer->isUser();
+		return !history->peer->isUser() && !IsSecretChat(history);
 	});
 	const auto text = (operation == Operation::Clear
 		? tr::lng_dialogs_clear_sure

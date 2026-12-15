@@ -323,6 +323,9 @@ void dispatchToMainThread(const std::function<void()> &callback, int delay) {
 }
 
 ID getDialogIdFromPeer(not_null<PeerData*> peer) {
+	if (peer->isSecretChat()) {
+		return ID(peer->id.value);
+	}
 	const auto peerId = getBareID(peer);
 	return (peer->isChannel() || peer->isChat()) ? -peerId : peerId;
 }
@@ -536,6 +539,10 @@ void MarkAsReadThread(not_null<Data::Thread*> thread) {
 void readHistory(not_null<HistoryItem*> message) {
 	const auto history = message->history();
 	const auto tillId = message->id;
+	if (const auto secret = history->peer->asSecretChat()) {
+		history->session().ayuSecret().readInbox(secret, tillId, true);
+		return;
+	}
 
 	history->session().data().histories().sendRequest(
 		history,
@@ -941,7 +948,8 @@ int getScheduleTime(int64 sumSize) {
 bool isMessageSavable(const not_null<HistoryItem*> item) {
 	const auto &settings = AyuSettings::getInstance();
 
-	if (!settings.saveDeletedMessages()) {
+	if (!settings.saveDeletedMessages()
+		|| item->history()->peer->isSecretChat()) {
 		return false;
 	}
 
