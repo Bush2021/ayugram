@@ -12,7 +12,9 @@
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/ui/boxes/donate_info_box.h"
 #include "ayu/ui/toasts.h"
-#include "ayu/utils/rc_manager.h"
+#include "ayu/features/link_preview/link_preview_rules.h"
+#include "ayu/features/registration_date/registration_date.h"
+#include "ayu/secret/secret_chats.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
 #include "ayu/ayu_worker.h"
@@ -51,6 +53,7 @@
 #include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
 #include "storage/streamed_file_downloader.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
@@ -59,6 +62,7 @@
 #include "ui/emoji_config.h"
 #include "ui/rp_widget.h"
 #include "window/window_controller.h"
+#include "window/window_session_controller.h"
 #include "apiwrap.h"
 #include "lang_auto.h"
 
@@ -68,11 +72,61 @@
 #include <atomic>
 #include <functional>
 #include <latch>
+#include <unordered_set>
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 
 namespace {
+
+const auto kExteraPeers = std::unordered_set<ID>{
+	139303278,
+	168769611,
+	668557709,
+	880708503,
+	963080346,
+	1156270028,
+	1172503281,
+	1282540315,
+	1348136086,
+	1374434073,
+	1434550607,
+	1524581881,
+	1559501352,
+	1571726392,
+	1632728092,
+	1725670701,
+	1752394339,
+	1754537498,
+	1773117711,
+	1794457129,
+	1815864846,
+	1877362358,
+	1905581924,
+	1947958814,
+	1976430343,
+	2130395384,
+	2135966128,
+	2331068091,
+	2401498637,
+	2562664432,
+	2564770112,
+	2685666919,
+	3116497667,
+	3212977677,
+	3572293253,
+	5079320635,
+	5118627360,
+	5184725450,
+	5330087923,
+	5800413909,
+	6007644928,
+	7380551229,
+	7738913005,
+	7818249287,
+	8083933640,
+	8512951856,
+};
 
 constexpr auto kUsernameResolverBotId = 7424190611LL;
 const auto kUsernameResolverBotUsername = u"tgdb_search_bot"_q;
@@ -217,25 +271,19 @@ ID getBareID(not_null<PeerData*> peer) {
 }
 
 bool isExteraPeer(ID peerId) {
-	const auto &manager = RCManager::getInstance();
-	return manager.developers().contains(peerId)
-		|| manager.channels().contains(peerId);
+	return kExteraPeers.contains(peerId);
 }
 
-bool isSupporterPeer(ID peerId) {
-	const auto &manager = RCManager::getInstance();
-	return manager.supporters().contains(peerId)
-		|| manager.supporterChannels().contains(peerId);
+bool isSupporterPeer(ID) {
+	return false;
 }
 
-bool isCustomBadgePeer(ID peerId) {
-	return RCManager::getInstance().supporterCustomBadges().contains(peerId);
+bool isCustomBadgePeer(ID) {
+	return false;
 }
 
-CustomBadge getCustomBadge(ID peerId) {
-	const auto &badges = RCManager::getInstance().supporterCustomBadges();
-	const auto it = badges.find(peerId);
-	return (it != badges.end()) ? it->second : CustomBadge();
+CustomBadge getCustomBadge(ID) {
+	return {};
 }
 
 [[nodiscard]] Info::Profile::Badge::Content ComputeExteraBadgeContent(

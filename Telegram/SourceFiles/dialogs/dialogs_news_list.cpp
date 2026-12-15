@@ -63,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 // AyuGram includes
+#include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/features/filters/filters_controller.h"
 
@@ -195,6 +196,21 @@ NewsList::NewsList(
 , _topSkip(topSkip)
 , _timeTimer([=] { update(); }) {
 	setMouseTracking(true);
+
+	AyuSettings::getInstance().adsModeChanges(
+	) | rpl::on_next([=](AdsMode mode) {
+		if (!_feed) {
+			return;
+		}
+		_feed->resetAds();
+		_adsReach = 0;
+		if (_ads) {
+			mutate([&] { _ads = nullptr; });
+		}
+		if (mode != AdsMode::Strict) {
+			requestAds();
+		}
+	}, lifetime());
 
 	Lang::Updated(
 	) | rpl::on_next([=] {

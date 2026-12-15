@@ -5313,6 +5313,7 @@ SendMenu::Details ComposeControls::sendButtonMenuDetails() const {
 bool ComposeControls::canReplyToForward() const {
 	return _replyToForwardRequests.has_consumers()
 		&& _history
+		&& !_history->peer->isSecretChat()
 		&& !_history->peer->isBroadcast()
 		&& !shownRichMessage()
 		&& !showStopButton()
@@ -5671,6 +5672,7 @@ bool ComposeControls::canShowRichEditor() const {
 		|| isShortcutComposeEligible()
 		|| isWelcomeComposeEligible();
 	return _history
+		&& !_history->peer->isSecretChat()
 		&& _regularWindow
 		&& _sendActionFactory
 		&& _wrap->isVisible()
@@ -5786,6 +5788,9 @@ bool ComposeControls::updateLikeShown() {
 }
 
 void ComposeControls::showAiComposeBox() {
+	if (!_history || _history->peer->isSecretChat()) {
+		return;
+	}
 	const auto text = prepareTextForEditMsg();
 	if (text.text.isEmpty()) {
 		return;
@@ -5832,7 +5837,7 @@ void ComposeControls::showAiComposeBox() {
 }
 
 void ComposeControls::triggerAiApplyInPlace() {
-	if (!_session) {
+	if (!_session || !_history || _history->peer->isSecretChat()) {
 		return;
 	}
 	const auto field = _field;
@@ -5862,6 +5867,7 @@ bool ComposeControls::canSendAiComposeDirect() const {
 
 bool ComposeControls::hasEnoughLinesForAi() const {
 	return _history
+		&& !_history->peer->isSecretChat()
 		&& !_recording.current()
 		&& Ui::HasEnoughLinesForAi(&session(), _field);
 }

@@ -8,7 +8,7 @@
 
 #include "lang_auto.h"
 #include "ayu/ui/boxes/donate_qr_box.h"
-#include "ayu/ui/settings/ayu_builder.h"
+#include "ayu/ui/boxes/settings_backup_box.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/ayu_settings.h"
@@ -18,6 +18,7 @@
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
@@ -38,7 +39,6 @@
 namespace Settings {
 
 using namespace Builder;
-using namespace AyuBuilder;
 
 namespace {
 
@@ -196,50 +196,6 @@ void BuildDonations(SectionBuilder &builder) {
 	});
 }
 
-void BuildCrashReporting(SectionBuilder &builder, AyuSectionBuilder &ayu) {
-#ifndef TDESKTOP_DISABLE_AUTOUPDATE
-	ayu.addSettingToggle({
-		.id = u"ayu/crashReporting"_q,
-		.altIds = { u"ayu/crashlytics"_q },
-		.title = tr::ayu_CrashReporting(),
-		.getter = &AyuSettings::crashReporting,
-		.setter = &AyuSettings::setCrashReporting,
-		.icon = { &st::menuIconReport },
-	});
-	builder.addSkip();
-	builder.addDividerText(tr::ayu_CrashReportingDescription());
-	builder.addSkip();
-#endif // !TDESKTOP_DISABLE_AUTOUPDATE
-}
-
-void BuildReduceNetworkActivity(
-		SectionBuilder &builder,
-		AyuSectionBuilder &ayu) {
-	ayu.addSettingToggle({
-		.id = u"ayu/reduceNetworkActivity"_q,
-		.title = tr::ayu_ReduceNetworkActivity(),
-		.getter = &AyuSettings::reduceNetworkActivity,
-		.setter = &AyuSettings::setReduceNetworkActivity,
-		.icon = { &st::menuIconNetwork },
-	});
-	builder.addSkip();
-	builder.add([](const BuildContext &ctx) {
-		v::match(ctx, [&](const WidgetContext &wctx) {
-			AddDividerText(
-				wctx.container,
-				tr::ayu_ReduceNetworkActivityDescription(
-					lt_updates,
-					tr::ayu_ReduceNetworkActivityUpdates(tr::url(
-						u"tg://settings/advanced?highlight=advanced/auto_update"_q)),
-					lt_translator,
-					tr::ayu_ReduceNetworkActivityTranslator(tr::url(
-						u"tg://ayusettings?s=translationProvider"_q)),
-					tr::marked));
-		}, [](const SearchContext &) {
-		});
-	});
-}
-
 void BuildOtherThings(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 
@@ -251,6 +207,22 @@ void BuildOtherThings(SectionBuilder &builder) {
 		.onClick = [=] {
 			Core::Application::RegisterUrlScheme();
 			controller->showToast(tr::lng_box_done(tr::now));
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/exportSettings"_q,
+		.title = tr::ayu_SettingsBackupExport(),
+		.icon = { &st::menuIconExport },
+		.onClick = [=] {
+			controller->show(Box(Ui::ExportSettingsBox, controller));
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/importSettings"_q,
+		.title = tr::ayu_SettingsBackupImport(),
+		.icon = { &st::menuIconImportTheme },
+		.onClick = [=] {
+			Ui::ImportSettings(controller);
 		},
 	});
 	builder.addButton({
@@ -278,14 +250,8 @@ const auto kMeta = BuildHelper({
 	.title = &tr::ayu_CategoryOther,
 	.icon = &st::menuIconFave,
 }, [](SectionBuilder &builder) {
-	auto ayu = AyuSectionBuilder(builder);
-
 	builder.addSkip();
 	BuildDonations(builder);
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::ayu_CategoryOther());
-	BuildCrashReporting(builder, ayu);
-	BuildReduceNetworkActivity(builder, ayu);
 	BuildOtherThings(builder);
 });
 

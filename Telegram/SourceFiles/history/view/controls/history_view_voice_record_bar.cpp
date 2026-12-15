@@ -3287,7 +3287,8 @@ void VoiceRecordBar::lockRecognizer() {
 		_recognizer.get(),
 		_level.get(),
 		settings,
-		[=](QString text) { _sendTextRequests.fire(std::move(text)); });
+		[=](QString text) { _sendTextRequests.fire(std::move(text)); },
+		_recordingPeer && !_recordingPeer->isSecretChat());
 	if (_ttlButton) {
 		// Hide the Play Once tooltip under the panel while it is shown.
 		static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(

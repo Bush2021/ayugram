@@ -6,7 +6,6 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ayu_lang.h"
 
-#include "ayu/ayu_settings.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_instance.h"
@@ -133,9 +132,6 @@ void AyuLanguage::saveCachedLanguage(
 }
 
 void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
-	if (AyuSettings::getInstance().reduceNetworkActivity()) {
-		return;
-	}
 	const auto finalLangPackId = MapLangId(id);
 	_currentLangId = finalLangPackId.isEmpty() ? baseId : finalLangPackId;
 

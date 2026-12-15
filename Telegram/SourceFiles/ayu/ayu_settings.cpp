@@ -1304,15 +1304,34 @@ void AyuSettings::setImproveLinkPreviews(bool val) {
 	save();
 }
 
-void AyuSettings::setCrashReporting(bool val) {
-	if (_crashReporting.current() == val) return;
-	_crashReporting = val;
+bool AyuSettings::usageStatisticsAllowed(
+		not_null<Main::Session*> session) const {
+	return sendUsageStatistics() && ghost(session).sendReadMessages();
+}
+
+rpl::producer<bool> AyuSettings::usageStatisticsAllowedValue(
+		not_null<Main::Session*> session) const {
+	return rpl::combine(
+		_sendUsageStatistics.value(),
+		useGlobalGhostModeValue(
+		) | rpl::map([=](bool) {
+			return ghost(session).sendReadMessagesValue();
+		}) | rpl::flatten_latest(),
+		[](bool enabled, bool sendReadMessages) {
+			return enabled && sendReadMessages;
+		}
+	) | rpl::distinct_until_changed();
+}
+
+void AyuSettings::setSendUsageStatistics(bool val) {
+	if (_sendUsageStatistics.current() == val) return;
+	_sendUsageStatistics = val;
 	save();
 }
 
-void AyuSettings::setReduceNetworkActivity(bool val) {
-	if (_reduceNetworkActivity.current() == val) return;
-	_reduceNetworkActivity = val;
+void AyuSettings::setImproveLinkPreviews(bool val) {
+	if (_improveLinkPreviews.current() == val) return;
+	_improveLinkPreviews = val;
 	save();
 }
 
@@ -1436,8 +1455,6 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"openAiTranslationSettings", s._openAiTranslationSettings},
 		{"adaptiveCoverColor", s._adaptiveCoverColor.current()},
 		{"improveLinkPreviews", s._improveLinkPreviews.current()},
-		{"crashReporting", s._crashReporting.current()},
-		{"reduceNetworkActivity", s._reduceNetworkActivity.current()},
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
 		{"streamerMode", s._streamerMode.current()},
@@ -1564,8 +1581,6 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	}
 	s._adaptiveCoverColor = ValueOr(j, "adaptiveCoverColor", defaults._adaptiveCoverColor.current());
 	s._improveLinkPreviews = ValueOr(j, "improveLinkPreviews", defaults._improveLinkPreviews.current());
-	s._crashReporting = ValueOr(j, "crashReporting", defaults._crashReporting.current());
-	s._reduceNetworkActivity = ValueOr(j, "reduceNetworkActivity", defaults._reduceNetworkActivity.current());
 	s._avatarCorners = ValueOr(j, "avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = ValueOr(j, "singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = ValueOr(j, "streamerMode", defaults._streamerMode.current());
