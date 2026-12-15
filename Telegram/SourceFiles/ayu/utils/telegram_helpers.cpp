@@ -1607,18 +1607,12 @@ void getUserRegistrationDateInner(
 	}).handleAllErrors().send();
 }
 
-void getUserRegistrationDate(
+void requestUserRegistrationDate(
 		not_null<UserData*> user,
+		ID botId,
+		const QString &botUsername,
 		Fn<void(TextWithEntities)> callback) {
 	const auto session = &user->session();
-	const auto selfId = getDialogIdFromPeer(session->user());
-	const auto isSupporter = isSupporterPeer(selfId) || isExteraPeer(selfId);
-
-	const auto botId = isSupporter ? kRegDateBotId : kRegDateBotFallbackId;
-	const auto botUsername = isSupporter
-		? kRegDateBotUsername
-		: kRegDateBotFallbackUsername;
-
 	if (session->data().userLoaded(botId)) {
 		getUserRegistrationDateInner(user, botId, callback);
 	} else {
@@ -1630,6 +1624,44 @@ void getUserRegistrationDate(
 				getUserRegistrationDateInner(user, botId, callback);
 			});
 	}
+}
+
+void getUserRegistrationDate(
+		not_null<Window::SessionController*> controller,
+		not_null<UserData*> user,
+		Fn<void(TextWithEntities)> callback) {
+	const auto session = &user->session();
+	const auto selfId = getDialogIdFromPeer(session->user());
+	const auto usePrimaryBot = isSupporterPeer(selfId) || isExteraPeer(selfId);
+	const auto botId = usePrimaryBot ? kRegDateBotId : kRegDateBotFallbackId;
+	const auto botUsername = usePrimaryBot
+		? kRegDateBotUsername
+		: kRegDateBotFallbackUsername;
+	const auto query = u"regdate "_q + QString::number(getBareID(user));
+	auto text = LocalRegistrationEstimate(user);
+	text.append(u"\n"_q);
+	text.append(tr::ayu_RegistrationDateLocalEstimate(tr::now));
+	text.append(u"\n\n"_q);
+	text.append(tr::ayu_RegistrationDateDisclosure(
+		tr::now,
+		lt_query,
+		tr::bold(query),
+		lt_bot,
+		tr::bold(u"@"_q + botUsername),
+		tr::marked));
+	controller->show(Ui::MakeConfirmBox({
+		.text = std::move(text),
+		.confirmed = [=](Fn<void()> close) {
+			close();
+			requestUserRegistrationDate(
+				user,
+				botId,
+				botUsername,
+				callback);
+		},
+		.confirmText = tr::ayu_RegistrationDateDisclosureConfirm(),
+		.cancelText = tr::lng_close(),
+	}));
 }
 
 [[nodiscard]] TextWithEntities ChatDateText(
@@ -1662,16 +1694,13 @@ void getUserRegistrationDate(
 } // namespace
 
 void getRegistrationDate(
+		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
 		Fn<void(TextWithEntities)> callback) {
 	if (!callback) {
 		return;
 	} else if (const auto user = peer->asUser()) {
-		if (AyuSettings::getInstance().reduceNetworkActivity()) {
-			callback(tr::marked());
-			return;
-		}
-		getUserRegistrationDate(user, callback);
+		getUserRegistrationDate(controller, user, callback);
 	} else if (const auto channel = peer->asChannel()) {
 		callback(channel->inviteDate
 			? ChatDateText(channel, channel->inviteDate, true)

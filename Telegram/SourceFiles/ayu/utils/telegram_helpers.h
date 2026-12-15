@@ -153,6 +153,7 @@ void prependAlbumPseudoReply(
 	FullReplyTo replyTo);
 
 void getRegistrationDate(
+	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer,
 	Fn<void(TextWithEntities)> callback);
 

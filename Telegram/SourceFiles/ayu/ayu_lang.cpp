@@ -11,14 +11,17 @@
 #include "lang/lang_instance.h"
 #include "storage/localstorage.h"
 
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 
 namespace {
 
 constexpr auto kNotFoundStatusCode = 404;
+constexpr auto kLanguageRefreshSeconds = 24 * 60 * 60;
 
 constexpr auto kPostfixes = {
 	"zero",
@@ -134,6 +137,27 @@ void AyuLanguage::saveCachedLanguage(
 void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
 	const auto finalLangPackId = MapLangId(id);
 	_currentLangId = finalLangPackId.isEmpty() ? baseId : finalLangPackId;
+	if (_currentLangId.isEmpty()) {
+		return;
+	}
+
+	const auto cachePath = getCachePath(_currentLangId);
+	const auto refreshPath = cachePath + u".refresh"_q;
+	const auto cache = QFileInfo(cachePath);
+	const auto refresh = QFileInfo(refreshPath);
+	const auto refreshedAt = refresh.exists()
+		? refresh.lastModified()
+		: cache.lastModified();
+	if (refreshedAt.isValid()
+		&& refreshedAt.secsTo(QDateTime::currentDateTime())
+			< kLanguageRefreshSeconds) {
+		return;
+	}
+	QDir().mkpath(getCacheDir());
+	auto marker = QFile(refreshPath);
+	if (marker.open(QIODevice::WriteOnly)) {
+		marker.close();
+	}
 
 	const auto &proxySettings = Core::App().settings().proxy();
 	auto networkProxy = QNetworkProxy(QNetworkProxy::DefaultProxy);

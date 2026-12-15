@@ -1419,10 +1419,7 @@ void AddRegistrationOrCreationButton(
 		not_null<PeerData*> peer,
 		TextWithLabel &idInfo,
 		const auto &fitLabelToButton) {
-	if (peer->isBot()
-		|| peer->isServiceUser()
-		|| (peer->isUser()
-			&& AyuSettings::getInstance().reduceNetworkActivity())) {
+	if (peer->isBot() || peer->isServiceUser()) {
 		return;
 	}
 
@@ -1435,6 +1432,7 @@ void AddRegistrationOrCreationButton(
 	registrationDateButton->setClickedCallback([=] {
 		const auto weak = QPointer<Ui::IconButton>(registrationDateButton);
 		getRegistrationDate(
+			controller,
 			peer,
 			[=](const TextWithEntities &result) {
 				if (result.empty() || !weak) {

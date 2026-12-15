@@ -291,7 +291,7 @@ void AyuMusicButton::makeCover() {
 
 		auto cover = GetCurrentCover(mediaView, QSize(size, size));
 
-		if (cover.noCover && !settings.reduceNetworkActivity()) {
+		if (cover.noCover && settings.fetchMissingMusicCovers()) {
 			const auto pix = Ayu::Ui::Itunes::FetchCover(
 				performerText,
 				titleText,
