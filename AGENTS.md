@@ -1,3 +1,7 @@
+Read @FORK.md for this project's fork-management rules (remotes, forked-submodule registry, ayu code surface, sync workflows).
+
+For fork-management tasks use the project skills under `.claude/commands/`: `/sync-tg`, `/sync-ayu`.
+
 # Agent Guide for AyuGram Desktop
 
 This guide defines repository-wide instructions for coding agents working with the AyuGram Desktop (Telegram Desktop fork) codebase.
@@ -292,6 +296,28 @@ _limit = kDefaultLimit; // the server rejects anything larger
 // WHY: the server sends the id before the peer exists, so the row is
 // created empty and filled on the next update, or the list flickers
 // on every reconnect.
+```
+
+**AyuGram includes in upstream files:**
+
+When an upstream (Telegram Desktop) file needs an extra include for AyuGram
+code, never mix it into the upstream include list. Put all such includes in a
+separate block after the last upstream include, headed by `// AyuGram includes`,
+with one empty line before the marker and two empty lines after the block.
+If the file already has this block, append to it instead of creating another.
+Files under `Telegram/SourceFiles/ayu/` don't need the marker.
+
+```cpp
+#include "storage/file_upload.h"
+#include "storage/storage_account.h"
+
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+#include "ayu/utils/telegram_helpers.h"
+#include "window/window_controller.h"
+
+
+namespace {
 ```
 
 **AyuGram includes in upstream files:**
