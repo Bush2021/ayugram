@@ -10114,6 +10114,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CreationDateSelfApproximately" = "You created your account approximately on **{item}**.";
 "ayu_CreationDateSelfEarlier" = "You created your account earlier than **{item}**.";
 "ayu_CreationDateSelfLater" = "You created your account later than **{item}**.";
+"ayu_RegistrationDateLocalEstimate" = "Estimated on this device from the user ID.";
 "ayu_JoinDateChat" = "You joined **{item1}** on **{item2}**.";
 "ayu_JumpToBeginning" = "To Beginning";
 "ayu_ExpireMediaContextMenuText" = "Burn";
