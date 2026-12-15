@@ -92,9 +92,8 @@ void ChooseContactRecipient(
 		.countMessagesCallback = [](const TextWithTags &) { return 1; },
 		.submitCallback = submit,
 		.filterCallback = [](not_null<Data::Thread*> thread) {
-			return Data::CanSend(
-				thread,
-				ChatRestriction::SendOther);
+			return !thread->peer()->isSecretChat()
+				&& Data::CanSend(thread, ChatRestriction::SendOther);
 		},
 		.titleOverride = tr::lng_info_share_contact(),
 		.moneyRestrictionError = ShareMessageMoneyRestrictionError(),

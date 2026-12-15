@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
-#include "base/unixtime.h"
 #include "boxes/abstract_box.h"
 #include "boxes/premium_preview_box.h"
 #include "calls/group/calls_group_stars_box.h"
@@ -44,7 +43,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
@@ -58,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 #include "styles/style_window.h"
 
 #include <QtWidgets/QApplication>
@@ -445,7 +444,7 @@ void EffectPreview::repaintBackground() {
 	bg.setDevicePixelRatio(ratio);
 
 	{
-		auto p = Painter(&bg);
+		auto p = QPainter(&bg);
 		Window::SectionWidget::PaintBackground(
 			p,
 			_theme.get(),
@@ -730,12 +729,63 @@ void AddAlternateSendAction(
 		Fn<void(Api::SendOptions)> send) {
 	const auto defaults = Api::SendOptions{ .silent = silentByDefault };
 	const auto silent = defaults.sendSilent();
+	const auto withoutSound = AyuSettings::ghost().shouldSendWithoutSound();
+	const auto sendsSilent = (silent != withoutSound);
 	menu->addAction(
-		silent
-			? tr::lng_shortcuts_just_send(tr::now)
-			: tr::lng_send_silent_message(tr::now),
+		!sendsSilent
+			? tr::lng_send_silent_message(tr::now)
+			: withoutSound
+			? tr::ayu_SendWithSound(tr::now)
+			: tr::lng_shortcuts_just_send(tr::now),
 		[=] { send({ .silent = !silent }); },
-		silent ? &icons.menuSend : &icons.menuMute);
+		!sendsSilent
+			? &icons.menuMute
+			: withoutSound
+			? &icons.menuUnmute
+			: &icons.menuSend);
+}
+
+void FillMediaEditActions(
+		not_null<Ui::Menu::Menu*> menu,
+		const style::ComposeIcons &icons,
+		Details details,
+		Fn<void(Action, Details)> action) {
+	if (details.spoiler != SpoilerState::None) {
+		const auto spoilered = (details.spoiler == SpoilerState::Enabled);
+		const auto type = spoilered
+			? ActionType::SpoilerOff
+			: ActionType::SpoilerOn;
+		Menu::AddCheckedAction(
+			menu,
+			tr::lng_context_spoiler_effect(tr::now),
+			[=] { action({ .type = type }, details); },
+			&icons.menuSpoiler,
+			spoilered);
+	}
+	if (details.caption != CaptionState::None) {
+		const auto above = (details.caption == CaptionState::Above);
+		const auto type = above
+			? ActionType::CaptionDown
+			: ActionType::CaptionUp;
+		menu->addAction(
+			(above
+				? tr::lng_caption_move_down(tr::now)
+				: tr::lng_caption_move_up(tr::now)),
+			[=] { action({ .type = type }, details); },
+			above ? &icons.menuBelow : &icons.menuAbove);
+	}
+	if (details.cover != CoverState::None) {
+		menu->addAction(
+			tr::lng_context_edit_cover(tr::now),
+			[=] { action({ .type = ActionType::EditCover }, details); },
+			&icons.menuCover);
+		if (details.cover == CoverState::Has) {
+			menu->addAction(
+				tr::lng_context_clear_cover(tr::now),
+				[=] { action({ .type = ActionType::RemoveCover }, details); },
+				&icons.menuCoverRemove);
+		}
+	}
 }
 
 FillMenuResult FillSendMenu(
@@ -753,7 +803,8 @@ FillMenuResult FillSendMenu(
 		&& (details.photoQuality == PhotoQualityState::None)
 		&& (details.cover == CoverState::None)
 		&& !details.price.has_value();
-	if (empty || !action) {
+	const auto aiCompose = details.aiCompose;
+	if ((empty && aiCompose == AiComposeState::None) || !action) {
 		return FillMenuResult::Skipped;
 	} else if (type == Type::EditCommentPrice) {
 		return FillEditCommentPriceMenu(
@@ -769,28 +820,11 @@ FillMenuResult FillSendMenu(
 		: st::defaultComposeIcons;
 
 	if (sending && type != Type::Reminder) {
-		const auto &ghost = maybeShow
-			? AyuSettings::ghost(&maybeShow->session())
-			: AyuSettings::ghost();
-		if (ghost.shouldSendWithoutSound()) {
-			const auto silent = Api::SendOptions{
-				.silent = details.silentByDefault,
-			}.sendSilent();
-			menu->addAction(
-				(silent
-					? tr::lng_send_silent_message(tr::now)
-					: tr::ayu_SendWithSound(tr::now)),
-				[=] {
-					action({ Api::SendOptions{ .silent = !silent } }, details);
-				},
-				silent ? &icons.menuMute : &icons.menuUnmute);
-		} else {
-			AddAlternateSendAction(
-				menu,
-				icons,
-				details.silentByDefault,
-				[=](Api::SendOptions options) { action({ options }, details); });
-		}
+		AddAlternateSendAction(
+			menu,
+			icons,
+			details.silentByDefault,
+			[=](Api::SendOptions options) { action({ options }, details); });
 	}
 	if (sending && type != Type::SilentOnly) {
 		menu->addAction(
@@ -835,42 +869,7 @@ FillMenuResult FillSendMenu(
 			&icons.menuQualityHigh,
 			high);
 	}
-	if (details.spoiler != SpoilerState::None) {
-		const auto spoilered = (details.spoiler == SpoilerState::Enabled);
-		Menu::AddCheckedAction(
-			menu,
-			tr::lng_context_spoiler_effect(tr::now),
-			[=] { action({ .type = spoilered
-				? ActionType::SpoilerOff
-				: ActionType::SpoilerOn
-			}, details); },
-			&icons.menuSpoiler,
-			spoilered);
-	}
-	if (details.caption != CaptionState::None) {
-		const auto above = (details.caption == CaptionState::Above);
-		menu->addAction(
-			(above
-				? tr::lng_caption_move_down(tr::now)
-				: tr::lng_caption_move_up(tr::now)),
-			[=] { action({ .type = above
-				? ActionType::CaptionDown
-				: ActionType::CaptionUp
-			}, details); },
-			above ? &icons.menuBelow : &icons.menuAbove);
-	}
-	if (details.cover != CoverState::None) {
-		menu->addAction(
-			tr::lng_context_edit_cover(tr::now),
-			[=] { action({ .type = ActionType::EditCover }, details); },
-			&icons.menuCover);
-		if (details.cover == CoverState::Has) {
-			menu->addAction(
-				tr::lng_context_clear_cover(tr::now),
-				[=] { action({ .type = ActionType::RemoveCover }, details); },
-				&icons.menuCoverRemove);
-		}
-	}
+	FillMediaEditActions(menu->menu(), icons, details, action);
 	if (details.price) {
 		menu->addAction(
 			((*details.price > 0)
@@ -878,6 +877,17 @@ FillMenuResult FillSendMenu(
 				: tr::lng_context_make_paid(tr::now)),
 			[=] { action({ .type = ActionType::ChangePrice }, details); },
 			&icons.menuPrice);
+	}
+	if (aiCompose != AiComposeState::None) {
+		if (!empty) {
+			menu->addSeparator(&st::expandedMenuSeparator);
+		}
+		menu->addAction(
+			((aiCompose == AiComposeState::AutoRewrite)
+				? tr::lng_ai_compose_auto_rewrite_turn_off(tr::now)
+				: tr::lng_ai_compose_rewrite_with_ai(tr::now)),
+			[=] { action({ .type = ActionType::AiCompose }, details); },
+			&st::settingsIconChatAutomation);
 	}
 
 	if (maybeShow) {

@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_forward_reply.h"
 
 #include "apiwrap.h"
-#include "chat_helpers/compose/compose_show.h"
 #include "data/data_changes.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_peer.h"
@@ -18,15 +17,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "main/main_session.h"
 
+// AyuGram includes
+#include "ayu/features/forward/ayu_forward.h"
+
+
 namespace Api {
 
 bool CanReplyToForward(const HistoryItemsList &items) {
-	return (items.size() == 1) && !items.front()->isSavedMusicItem();
+	return (items.size() == 1)
+		&& !items.front()->isSavedMusicItem()
+		&& !AyuForward::isFullAyuForwardNeeded(items.front())
+		&& !AyuForward::isAyuForwardNeeded(items.front());
 }
 
 bool SendForwardWithReply(ForwardReply &&descriptor) {
 	const auto history = descriptor.action.history;
 	const auto peer = history->peer;
+	if (peer->isSecretChat()) {
+		return false;
+	}
 	const auto session = &history->session();
 	const auto topicRootId = descriptor.action.replyTo.topicRootId;
 	const auto monoforumPeerId = descriptor.action.replyTo.monoforumPeerId;

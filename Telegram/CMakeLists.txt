@@ -13,6 +13,7 @@ add_subdirectory(lib_base)
 add_subdirectory(lib_ui)
 add_subdirectory(lib_tl)
 add_subdirectory(lib_spellcheck)
+include(cmake/hunspell_patch.cmake)
 add_subdirectory(lib_storage)
 add_subdirectory(lib_lottie)
 add_subdirectory(lib_qr)
@@ -50,6 +51,7 @@ include(cmake/td_mtproto.cmake)
 include(cmake/td_scheme.cmake)
 include(cmake/td_tde2e.cmake)
 include(cmake/td_ui.cmake)
+nice_include(cmake/td_mac_touchbar.cmake)
 include(cmake/td_webauthn.cmake)
 include(cmake/telegram_apple_swift_runtime.cmake)
 include(cmake/generate_appstream_changelog.cmake)
@@ -83,6 +85,7 @@ include(cmake/test_core_settings.cmake)
 include(cmake/test_export_formats.cmake)
 include(cmake/test_iv_editor_state.cmake)
 include(cmake/test_iv_editor_table_grid.cmake)
+include(cmake/test_mtproto_aes.cmake)
 include(cmake/test_speech_model_rules.cmake)
 include(cmake/test_text_contracts.cmake)
 include(cmake/test_wallet_card_tint.cmake)
@@ -128,15 +131,16 @@ PRIVATE
     desktop-app::external_auto_updates
     desktop-app::external_openssl
     desktop-app::external_openal
+    desktop-app::external_opus
     desktop-app::external_tinyasr
     desktop-app::external_tinylid
     desktop-app::external_wallet_engine
     desktop-app::external_xxhash
-    $<$<OR:$<CONFIG:Debug>,$<AND:$<CONFIG:Release>,$<BOOL:${TDESKTOP_RELEASE_TEST_HARNESS}>>>:desktop-app::external_webrtc>
 
     # AyuGram filters
     ayugram::lib_icu
 )
+nice_target_link_libraries(Telegram PRIVATE tdesktop::td_mac_touchbar)
 
 set(ayugram_files
         ayu/ayu_worker.cpp
@@ -319,6 +323,8 @@ PRIVATE
     ${style_files}
     ${ayugram_files}
 
+    api/api_ai_compose_styles.cpp
+    api/api_ai_compose_styles.h
     api/api_attached_stickers.cpp
     api/api_attached_stickers.h
     api/api_authorizations.cpp
@@ -361,6 +367,8 @@ PRIVATE
     api/api_credits_history_entry.h
     api/api_earn.cpp
     api/api_earn.h
+    api/api_album_order.cpp
+    api/api_album_order.h
     api/api_editing.cpp
     api/api_editing.h
     api/api_feed_events.cpp
@@ -382,8 +390,12 @@ PRIVATE
     api/api_messages_search_merged.h
     api/api_news_feed.cpp
     api/api_news_feed.h
+    api/api_news_hidden_channels.cpp
+    api/api_news_hidden_channels.h
     api/api_news_interests.cpp
     api/api_news_interests.h
+    api/api_news_settings.cpp
+    api/api_news_settings.h
     api/api_peer_colors.cpp
     api/api_peer_colors.h
     api/api_peer_photo.cpp
@@ -559,6 +571,10 @@ PRIVATE
     boxes/dictionaries_manager.h
     boxes/download_path_box.cpp
     boxes/download_path_box.h
+    boxes/album_file_order_preview.cpp
+    boxes/album_file_order_preview.h
+    boxes/album_order_box.cpp
+    boxes/album_order_box.h
     boxes/edit_caption_box.cpp
     boxes/edit_caption_box.h
     boxes/edit_privacy_box.cpp
@@ -666,7 +682,15 @@ PRIVATE
     boxes/star_gift_resale_box.cpp
     boxes/star_gift_resale_box.h
     boxes/sticker_creator_box.cpp
+    boxes/sticker_destination_box.cpp
+    boxes/sticker_destination_box.h
     boxes/sticker_creator_box.h
+    boxes/sticker_pack_creator_box.cpp
+    boxes/sticker_pack_creator_box.h
+    boxes/sticker_pack_picker.cpp
+    boxes/sticker_pack_picker.h
+    boxes/sticker_set_cover.cpp
+    boxes/sticker_set_cover.h
     boxes/sticker_set_box.cpp
     boxes/sticker_set_box.h
     boxes/stickers_box.cpp
@@ -675,6 +699,8 @@ PRIVATE
     boxes/transfer_gift_box.h
     boxes/compose_ai_box.cpp
     boxes/compose_ai_box.h
+    boxes/compose_ai_box_chat_style.cpp
+    boxes/compose_ai_box_chat_style.h
     boxes/create_ai_box.cpp
     boxes/create_ai_box.h
     boxes/create_ai_tone_box.cpp
@@ -797,6 +823,10 @@ PRIVATE
     chat_helpers/emoji_keywords.h
     chat_helpers/emoji_list_widget.cpp
     chat_helpers/emoji_list_widget.h
+    chat_helpers/emoji_list_widget_keyboard.cpp
+    chat_helpers/emoji_list_widget_keyboard.h
+    chat_helpers/emoji_pack_source.cpp
+    chat_helpers/emoji_pack_source.h
     chat_helpers/emoji_picker_overlay.cpp
     chat_helpers/emoji_picker_overlay.h
     chat_helpers/emoji_sets_manager.cpp
@@ -871,6 +901,7 @@ PRIVATE
     core/deep_links/deep_links_contacts.h
     core/deep_links/deep_links_new.cpp
     core/deep_links/deep_links_new.h
+    core/deep_links/deep_links_preview.h
     core/deep_links/deep_links_router.cpp
     core/deep_links/deep_links_router.h
     core/deep_links/deep_links_settings.cpp
@@ -959,6 +990,8 @@ PRIVATE
     data/stickers/data_custom_emoji.h
     data/stickers/data_stickers_set.cpp
     data/stickers/data_stickers_set.h
+    data/stickers/data_stickers_settings.cpp
+    data/stickers/data_stickers_settings.h
     data/stickers/data_stickers.cpp
     data/stickers/data_stickers.h
     data/data_abstract_sparse_ids.h
@@ -1136,6 +1169,8 @@ PRIVATE
     dialogs/ui/dialogs_topics_view.h
     dialogs/ui/dialogs_video_userpic.cpp
     dialogs/ui/dialogs_video_userpic.h
+    dialogs/dialogs_loading_skeleton.cpp
+    dialogs/dialogs_loading_skeleton.h
     dialogs/dialogs_archive_slide.cpp
     dialogs/dialogs_archive_slide.h
     dialogs/dialogs_community_chats_list.cpp
@@ -1170,6 +1205,9 @@ PRIVATE
     dialogs/dialogs_news_list.h
     dialogs/dialogs_news_section.cpp
     dialogs/dialogs_news_section.h
+    dialogs/dialogs_news_sources.cpp
+    dialogs/dialogs_news_translate.cpp
+    dialogs/dialogs_news_translate.h
     dialogs/dialogs_pinned_list.cpp
     dialogs/dialogs_pinned_list.h
     dialogs/dialogs_quick_action.cpp
@@ -1217,6 +1255,8 @@ PRIVATE
     editor/editor_link_box.h
     editor/editor_message_render.cpp
     editor/editor_message_render.h
+    editor/editor_message_media.cpp
+    editor/editor_message_media.h
     editor/editor_message_source.cpp
     editor/editor_message_source.h
     editor/editor_message_video.cpp
@@ -1290,10 +1330,15 @@ PRIVATE
     history/view/controls/history_view_channel_bar.h
     history/view/controls/history_view_compose_ai_button.cpp
     history/view/controls/history_view_compose_ai_button.h
+    history/view/controls/history_view_compose_ai_rewrite.cpp
+    history/view/controls/history_view_compose_ai_rewrite.h
     history/view/controls/history_view_compose_ai_tooltip.cpp
     history/view/controls/history_view_compose_ai_tooltip.h
     history/view/controls/history_view_compose_controls.cpp
     history/view/controls/history_view_compose_controls.h
+    history/view/controls/history_view_compose_controls_ai_rewrite.cpp
+    history/view/controls/history_view_compose_draft_writer.cpp
+    history/view/controls/history_view_compose_draft_writer.h
     history/view/controls/history_view_top_controls.cpp
     history/view/controls/history_view_top_controls.h
     history/view/controls/history_view_compose_media_edit_manager.cpp
@@ -1427,6 +1472,8 @@ PRIVATE
     history/view/reactions/history_view_reactions_list.h
     history/view/reactions/history_view_reactions_selector.cpp
     history/view/reactions/history_view_reactions_selector.h
+    history/view/reactions/history_view_reactions_selector_keyboard.cpp
+    history/view/reactions/history_view_reactions_selector_keyboard.h
     history/view/reactions/history_view_reactions_strip.cpp
     history/view/reactions/history_view_reactions_strip.h
     history/view/reactions/history_view_reactions_tabs.cpp
@@ -1441,6 +1488,15 @@ PRIVATE
     history/view/history_view_chat_preview.h
     history/view/history_view_chat_section.cpp
     history/view/history_view_chat_section.h
+    history/view/history_view_link_preview.cpp
+    history/view/history_view_link_preview.h
+    history/view/history_view_preview_tooltip.cpp
+    history/view/history_view_preview_tooltip.h
+    history/view/history_view_version_preview.cpp
+    history/view/history_view_version_preview.h
+    history/view/history_view_settings_preview.cpp
+    history/view/history_view_settings_preview_shadow.cpp
+    history/view/history_view_settings_preview_shadow.h
     history/view/history_view_contact_status.cpp
     history/view/history_view_contact_status.h
     history/view/history_view_context_menu.cpp
@@ -1567,6 +1623,7 @@ PRIVATE
     history/history_inner_widget_accessibility.h
     history/history_location_manager.cpp
     history/history_location_manager.h
+    history/history_reply_keyboard.cpp
     history/history_streamed_drafts.cpp
     history/history_streamed_drafts.h
     history/history_top_message_hint.cpp
@@ -1581,8 +1638,11 @@ PRIVATE
     history/history_view_pull_to_next_channel.h
     history/history_view_swipe_back_session.cpp
     history/history_view_swipe_back_session.h
+    history/history_view_timed_video.cpp
+    history/history_view_timed_video.h
     history/history_widget.cpp
     history/history_widget.h
+    history/history_widget_ai_rewrite.cpp
     info/bot/earn/info_bot_earn_list.cpp
     info/bot/earn/info_bot_earn_list.h
     info/bot/earn/info_bot_earn_widget.cpp
@@ -1864,6 +1924,7 @@ PRIVATE
     lang/translate_mtproto_provider.h
     lang/translate_provider.cpp
     lang/translate_provider.h
+    lang/translate_target.h
     lang/translate_url_provider.cpp
     lang/translate_url_provider.h
     layout/layout_document_generic_preview.cpp
@@ -1981,6 +2042,7 @@ PRIVATE
     media/view/media_view_story_caption.cpp
     media/view/media_view_open_common.cpp
     media/view/media_view_open_common.h
+    media/view/media_view_overlay_navigation.cpp
     media/view/media_view_overlay_opengl.cpp
     media/view/media_view_overlay_opengl.h
     media/view/media_view_overlay_raster.cpp
@@ -2175,24 +2237,10 @@ PRIVATE
     platform/mac/widget_helper_mac.mm
     platform/mac/widget_helper_store_mac.mm
     platform/mac/window_title_mac.mm
-    platform/mac/touchbar/items/mac_formatter_item.h
-    platform/mac/touchbar/items/mac_formatter_item.mm
-    platform/mac/touchbar/items/mac_pinned_chats_item.h
-    platform/mac/touchbar/items/mac_pinned_chats_item.mm
-    platform/mac/touchbar/items/mac_scrubber_item.h
-    platform/mac/touchbar/items/mac_scrubber_item.mm
-    platform/mac/touchbar/mac_touchbar_audio.h
-    platform/mac/touchbar/mac_touchbar_audio.mm
-    platform/mac/touchbar/mac_touchbar_common.h
-    platform/mac/touchbar/mac_touchbar_common.mm
-    platform/mac/touchbar/mac_touchbar_controls.h
-    platform/mac/touchbar/mac_touchbar_controls.mm
-    platform/mac/touchbar/mac_touchbar_main.h
-    platform/mac/touchbar/mac_touchbar_main.mm
-    platform/mac/touchbar/mac_touchbar_manager.h
-    platform/mac/touchbar/mac_touchbar_manager.mm
-    platform/mac/touchbar/mac_touchbar_media_view.h
-    platform/mac/touchbar/mac_touchbar_media_view.mm
+    platform/mac/touchbar_host_mac.h
+    platform/mac/touchbar_host_mac.mm
+    platform/mac/touchbar_picker_host_mac.h
+    platform/mac/touchbar_picker_host_mac.mm
     platform/posix/widget_channel_posix.cpp
     platform/posix/widget_channel_posix.h
     platform/posix/widget_reaping_posix.cpp
@@ -2339,6 +2387,10 @@ PRIVATE
     settings/sections/settings_local_storage.h
     settings/sections/settings_main.cpp
     settings/sections/settings_main.h
+    settings/sections/settings_news.cpp
+    settings/sections/settings_news.h
+    settings/sections/settings_news_hidden_channels.cpp
+    settings/sections/settings_news_hidden_channels.h
     settings/settings_recent_searches.cpp
     settings/settings_recent_searches.h
     settings/settings_search.cpp
@@ -2347,6 +2399,8 @@ PRIVATE
     settings/settings_faq_suggestions.h
     settings/settings_builder.cpp
     settings/settings_builder.h
+    settings/sections/settings_notification_accounts.cpp
+    settings/sections/settings_notification_accounts.h
     settings/sections/settings_notifications.cpp
     settings/sections/settings_notifications.h
     settings/sections/settings_privacy_security.cpp
@@ -2369,6 +2423,16 @@ PRIVATE
     settings/settings_type.h
     settings/sections/settings_shortcuts.cpp
     settings/sections/settings_shortcuts.h
+    settings/sections/settings_sticker_pack_selection.cpp
+    settings/sections/settings_sticker_pack_selection.h
+    settings/sections/settings_sticker_pack_skeleton.cpp
+    settings/sections/settings_sticker_pack_skeleton.h
+    settings/sections/settings_sticker_packs.cpp
+    settings/sections/settings_sticker_packs.h
+    settings/sections/settings_trending_sticker_pack_row.cpp
+    settings/sections/settings_trending_sticker_pack_row.h
+    settings/sections/settings_stickers.cpp
+    settings/sections/settings_stickers.h
     settings/sections/settings_websites.cpp
     settings/sections/settings_websites.h
     speech/speech_catalog.cpp
@@ -2743,6 +2807,8 @@ PRIVATE
     ui/effects/credits_graphics.h
     ui/effects/emoji_fly_animation.cpp
     ui/effects/emoji_fly_animation.h
+    ui/effects/field_rewrite_animation.cpp
+    ui/effects/field_rewrite_animation.h
     ui/effects/message_sending_animation_common.h
     ui/effects/message_sending_animation_controller.cpp
     ui/effects/message_sending_animation_controller.h
@@ -3389,9 +3455,10 @@ if (MSVC)
     PRIVATE
         # Keep delay-load protection across Qt variants with different imports.
         /IGNORE:4199
+        /DELAYLOAD:icu.dll
     )
     if (DESKTOP_APP_WIN7_PROBE)
-        # Delay-load only Win8+ api-sets; other imports resolve at load time.
+        # Probe ordinary imports while keeping the optional Win8+ API sets delayed.
         target_link_options(Telegram
         PRIVATE
             /DELAYLOAD:API-MS-Win-Core-Console-l1-1-0.dll
@@ -3463,7 +3530,6 @@ if (MSVC)
             /DELAYLOAD:d3d12.dll
             /DELAYLOAD:setupapi.dll
             /DELAYLOAD:winhttp.dll
-            /DELAYLOAD:icu.dll
         )
     endif()
     if (NOT build_winarm)
