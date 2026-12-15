@@ -59,6 +59,18 @@ enum class SendWithoutSoundOption {
 	Always = 2,
 };
 
+enum class AdsMode {
+	Show = 0,
+	Camouflage = 1,
+	Strict = 2,
+};
+
+enum class UpdateChannel {
+	Stable = 0,
+	Beta = 1,
+	Nightly = 2,
+};
+
 NLOHMANN_JSON_SERIALIZE_ENUM(PeerIdDisplay, {
 	{PeerIdDisplay::Hidden, 0},
 	{PeerIdDisplay::TelegramApi, 1},
@@ -91,6 +103,18 @@ NLOHMANN_JSON_SERIALIZE_ENUM(SendWithoutSoundOption, {
 	{SendWithoutSoundOption::Never, 0},
 	{SendWithoutSoundOption::InGhostMode, 1},
 	{SendWithoutSoundOption::Always, 2},
+})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(AdsMode, {
+	{AdsMode::Show, "show"},
+	{AdsMode::Camouflage, "camouflage"},
+	{AdsMode::Strict, "strict"},
+})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(UpdateChannel, {
+	{UpdateChannel::Stable, "stable"},
+	{UpdateChannel::Beta, "beta"},
+	{UpdateChannel::Nightly, "nightly"},
 })
 
 class GhostModeAccountSettings {
@@ -456,6 +480,7 @@ public:
 	void setHideFromBlocked(bool val);
 	void setSemiTransparentDeletedMessages(bool val);
 	void setAdsMode(AdsMode val);
+	void setUpdateChannel(UpdateChannel val);
 	void setDisableAds(bool val);
 	void setDisableStories(bool val);
 	void setDisableCustomBackgrounds(bool val);
@@ -753,7 +778,10 @@ private:
 	rpl::variable<bool> _filtersEnabledInChats = false;
 	rpl::variable<bool> _hideFromBlocked = false;
 	rpl::variable<bool> _semiTransparentDeletedMessages = false;
-	rpl::variable<bool> _disableAds = true;
+	rpl::variable<AdsMode> _adsMode = AdsMode::Camouflage;
+	rpl::variable<UpdateChannel> _updateChannel = AppBetaVersion
+		? UpdateChannel::Beta
+		: UpdateChannel::Stable;
 	rpl::variable<bool> _disableStories = false;
 	rpl::variable<bool> _disableCustomBackgrounds = false;
 	rpl::variable<bool> _showOnlyAddedEmojisAndStickers = false;

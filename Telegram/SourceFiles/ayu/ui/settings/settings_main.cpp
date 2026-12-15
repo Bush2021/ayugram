@@ -17,6 +17,7 @@
 #include "ayu/ayu_settings.h"
 #include "core/version.h"
 #include "data/data_chat_participant_status.h"
+#include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
@@ -90,7 +91,6 @@ void BuildVersionInfo(SectionBuilder &builder) {
 			.align = style::al_top,
 		};
 	});
-}
 
 void BuildCategories(SectionBuilder &builder) {
 	builder.addSkip();
@@ -198,6 +198,7 @@ const auto kMeta = BuildHelper({
 	BuildLogo(builder);
 	builder.addSkip();
 	BuildVersionInfo(builder);
+	BuildVersionAndUpdates(builder);
 	BuildCategories(builder);
 	BuildLinks(builder);
 });

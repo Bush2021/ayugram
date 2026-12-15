@@ -63,6 +63,21 @@ void InitIcon() {
 #endif
 }
 
+// Every package is signed for the stable channel, so the check before
+// installing cannot refuse a package fetched for another channel. The
+// channel changes from Settings, a reset and an imported backup alike.
+void InitUpdateChannel() {
+	if (Core::UpdaterDisabled()) {
+		return;
+	}
+	static auto lifetime = rpl::lifetime();
+	AyuSettings::getInstance().updateChannelValue(
+	) | rpl::distinct_until_changed(
+	) | rpl::skip(1) | rpl::on_next([] {
+		Core::UpdateChecker().discardPending();
+	}, lifetime);
+}
+
 } // namespace
 
 void init() {
@@ -72,6 +87,7 @@ void init() {
 	InitIcon();
 	InitWorker();
 	InitTranslator();
+	InitUpdateChannel();
 }
 
 } // namespace AyuInfra

@@ -11,8 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QDateTime>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -190,7 +192,8 @@ void AppendLeU64(QByteArray &to, quint64 value) {
 // suffix the installers and portable archives carry after their version.
 [[nodiscard]] QString V2NameSuffix(Channel channel, quint32 counter) {
 	switch (channel) {
-	case Channel::Stable: return QString();
+	case Channel::Stable:
+		return counter ? QString("-%1").arg(counter) : QString();
 	case Channel::Beta: return QString("-beta");
 	case Channel::CanaryPublic: return QString("-canary-%1").arg(counter);
 	case Channel::CanaryPrivate:
@@ -575,6 +578,7 @@ int main(int argc, char *argv[])
 	int version = 0;
 	[[maybe_unused]] bool targetwin64 = false;
 	[[maybe_unused]] bool targetwinarm = false;
+	[[maybe_unused]] bool targetmac = false;
 	[[maybe_unused]] bool targetarmac = false;
 	QFileInfoList files;
 	for (int i = 0; i < argc; ++i) {
@@ -586,6 +590,7 @@ int main(int argc, char *argv[])
 		} else if (string("-target") == argv[i] && i + 1 < argc) {
 			targetwin64 = (string("win64") == argv[i + 1]);
 			targetwinarm = (string("winarm") == argv[i + 1]);
+			targetmac = (string("mac") == argv[i + 1]);
 		} else if (string("-arch") == argv[i] && i + 1 < argc) {
 			targetarmac = (string("arm64") == argv[i + 1]);
 			if (!targetarmac && string("x86_64") != argv[i + 1]) {
@@ -665,8 +670,8 @@ int main(int argc, char *argv[])
 		V2Target.os = Os::Mac;
 		V2Target.arch = targetarmac ? Arch::Arm : Arch::X64;
 #else
-		V2Target.os = Os::Linux;
-		V2Target.arch = Arch::X64;
+		V2Target.os = targetmac ? Os::Mac : Os::Linux;
+		V2Target.arch = targetarmac ? Arch::Arm : Arch::X64;
 #endif
 	}
 
@@ -681,8 +686,8 @@ int main(int argc, char *argv[])
 		} else if (V2KeysLoc.isEmpty()) {
 			cout << "The -keys-loc param is required for -channel packing!\n";
 			return -1;
-		} else if (canary != (V2Counter > 0)) {
-			cout << "Canary channels require a positive -counter, others require none!\n";
+		} else if (canary && !V2Counter) {
+			cout << "Canary channels require a positive -counter!\n";
 			return -1;
 		} else if (!V2EmbedSignatures.empty()) {
 			cout << "The -embed-signatures param requires -unsigned!\n";
@@ -875,7 +880,12 @@ int main(int argc, char *argv[])
 	} else
 #endif
 	{
-		ret = lzma_easy_encoder(&stream, preset, LZMA_CHECK_CRC64);
+		auto options = lzma_mt();
+		options.threads = std::max(std::thread::hardware_concurrency(), 1u);
+		options.block_size = resultSize / options.threads + 1;
+		options.preset = preset;
+		options.check = LZMA_CHECK_CRC64;
+		ret = lzma_stream_encoder_mt(&stream, &options);
 	}
 	if (ret != LZMA_OK) {
 		const char *msg;
@@ -894,7 +904,10 @@ int main(int argc, char *argv[])
 	stream.avail_out = compressedLen;
 	stream.next_out = (uint8_t*)(compressed.data() + hSize);
 
-	lzma_ret res = lzma_code(&stream, LZMA_FINISH);
+	lzma_ret res = LZMA_OK;
+	while (res == LZMA_OK) {
+		res = lzma_code(&stream, LZMA_FINISH);
+	}
 	compressedLen -= stream.avail_out;
 	lzma_end(&stream);
 	if (res != LZMA_OK && res != LZMA_STREAM_END) {

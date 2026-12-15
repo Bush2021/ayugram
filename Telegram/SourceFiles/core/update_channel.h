@@ -41,6 +41,10 @@ inline constexpr auto BuildIsCanary
 	= (BuildUpdateChannel == Updates::Channel::CanaryPublic)
 	|| (BuildUpdateChannel == Updates::Channel::CanaryPrivate);
 
+// Builds sharing one AppVersion (nightly builds, -rN releases) are ordered
+// by this number, the commit time of the build.
+[[nodiscard]] quint32 AyuBuildNumber();
+
 static_assert(!BuildIsCanary || CanaryBuildCounter > 0);
 static_assert(BuildIsCanary || CanaryBuildCounter == 0);
 
@@ -65,10 +69,10 @@ inline constexpr auto CanaryPrivateChannelId
 inline constexpr auto CanaryMetadataMessageId
 	= int(TDESKTOP_CANARY_METADATA_MSG_ID);
 
-[[nodiscard]] inline constexpr quint64 RunningUpdateVersion() {
+[[nodiscard]] inline quint64 RunningUpdateVersion() {
 	return Updates::MakeUpdateVersion(
 		quint32(AppVersion),
-		CanaryBuildCounter);
+		BuildIsCanary ? CanaryBuildCounter : AyuBuildNumber());
 }
 
 [[nodiscard]] inline QString CanaryVersionSuffix() {

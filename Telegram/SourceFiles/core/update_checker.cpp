@@ -55,6 +55,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/win/update_install_win.h"
 #endif // Q_OS_WIN
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 extern "C" {
 #include <openssl/rsa.h>
 #include <openssl/pem.h>
@@ -188,6 +192,7 @@ private:
 	std::optional<QString> parseResponse(const QByteArray &response) const;
 	QString validateLatestUrl(
 		uint64 availableVersion,
+		quint32 availableCounter,
 		bool isAvailableAlpha,
 		QString url) const;
 
@@ -365,7 +370,7 @@ QString FindUpdateFile() {
 	for (const auto &info : list) {
 		static const auto RegExpV2 = QRegularExpression(
 			"^td-update-(win|mac|linux)-(x86|x64|arm)-\\d+"
-			"(-beta|-canary-\\d+(-private)?)?$",
+			"(-\\d+|-beta|-canary-\\d+(-private)?)?$",
 			QRegularExpression::CaseInsensitiveOption
 		);
 		if (RegExpV2.match(info.fileName()).hasMatch()) {
@@ -551,7 +556,9 @@ enum class ManifestAdoption {
 	if (!WriteUpdateVersionFile(
 			tempDirPath,
 			Updates::UpdateVersionBase(verified->envelope.version),
-			canary ? verified->envelope.version : 0)) {
+			(canary || Updates::UpdateVersionCounter(verified->envelope.version))
+				? verified->envelope.version
+				: 0)) {
 		return false;
 	}
 
@@ -655,9 +662,9 @@ bool ParseCommonMap(
 	const auto platform = Platform::AutoUpdateKey();
 	const auto it = platforms.constFind(platform);
 	if (it == platforms.constEnd()) {
-		LOG(("Update Error: MTP platform '%1' not found in response."
+		LOG(("Update Info: MTP platform '%1' not found in response."
 			).arg(platform));
-		return false;
+		return true;
 	} else if (!(*it).isObject()) {
 		LOG(("Update Error: MTP not an object found for platform '%1'."
 			).arg(platform));
@@ -667,13 +674,17 @@ bool ParseCommonMap(
 	const auto list = [&]() -> std::vector<QString> {
 		if (cAlphaVersion()) {
 			return { "alpha", "beta", "stable" };
-		} else if (cInstallBetaVersion()) {
-			return { "beta", "stable" };
+		}
+		switch (AyuSettings::getInstance().updateChannel()) {
+		case UpdateChannel::Nightly: return { "nightly", "beta", "stable" };
+		case UpdateChannel::Beta: return { "beta", "stable" };
+		case UpdateChannel::Stable: break;
 		}
 		return { "stable" };
 	}();
 	auto bestIsAvailableAlpha = false;
 	auto bestAvailableVersion = 0ULL;
+	auto bestCounter = quint32(0);
 	for (const auto &type : list) {
 		const auto it = types.constFind(type);
 		if (it == types.constEnd()) {
@@ -713,8 +724,11 @@ bool ParseCommonMap(
 		const auto bestCompare = bestIsAvailableAlpha
 			? bestAvailableVersion
 			: bestAvailableVersion * 1000;
-		if (compare > bestCompare) {
+		const auto counter = quint32(map.value(u"counter"_q).toDouble());
+		if (compare > bestCompare
+			|| (compare == bestCompare && counter > bestCounter)) {
 			bestAvailableVersion = availableVersion;
+			bestCounter = counter;
 			bestIsAvailableAlpha = isAvailableAlpha;
 			if (!callback(availableVersion, isAvailableAlpha, map)) {
 				return false;
@@ -722,9 +736,8 @@ bool ParseCommonMap(
 		}
 	}
 	if (!bestAvailableVersion) {
-		LOG(("Update Error: No valid entry found for platform '%1'."
+		LOG(("Update Info: No entry found for platform '%1'."
 			).arg(platform));
-		return false;
 	}
 	return true;
 }
@@ -766,11 +779,12 @@ HttpChecker::HttpChecker(bool testing) : Checker(testing) {
 void HttpChecker::start() {
 	const auto updaterVersion = Platform::AutoUpdateVersion();
 	const auto path = Local::readAutoupdatePrefix()
-		+ qstr("/v2/current")
+		+ qstr("/current")
 		+ (updaterVersion > 1 ? QString::number(updaterVersion) : QString());
 	auto url = QUrl(path);
 	DEBUG_LOG(("Update Info: requesting update state"));
 	auto request = QNetworkRequest(url);
+	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 	// Qt's HTTP/2 backend does not apply the read-buffer limit.
 	request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
 	_manager = std::make_unique<QNetworkAccessManager>();
@@ -868,6 +882,7 @@ std::optional<QString> HttpChecker::parseOldResponse(
 	const auto isAvailableAlpha = url.startsWith(qstr("beta_"));
 	return validateLatestUrl(
 		availableVersion,
+		0,
 		isAvailableAlpha,
 		isAvailableAlpha ? url.mid(5) + "_{signature}" : url);
 }
@@ -875,6 +890,7 @@ std::optional<QString> HttpChecker::parseOldResponse(
 std::optional<QString> HttpChecker::parseResponse(
 		const QByteArray &response) const {
 	auto bestAvailableVersion = 0ULL;
+	auto bestCounter = quint32(0);
 	auto bestIsAvailableAlpha = false;
 	auto bestLink = QString();
 	const auto accumulate = [&](
@@ -882,6 +898,7 @@ std::optional<QString> HttpChecker::parseResponse(
 			bool isAlpha,
 			const QJsonObject &map) {
 		bestAvailableVersion = version;
+		bestCounter = quint32(map.value(u"counter"_q).toDouble());
 		bestIsAvailableAlpha = isAlpha;
 		const auto link = map.constFind("link");
 		if (link == map.constEnd()) {
@@ -902,19 +919,23 @@ std::optional<QString> HttpChecker::parseResponse(
 	}
 	return validateLatestUrl(
 		bestAvailableVersion,
+		bestCounter,
 		bestIsAvailableAlpha,
 		Local::readAutoupdatePrefix() + bestLink);
 }
 
 QString HttpChecker::validateLatestUrl(
 		uint64 availableVersion,
+		quint32 availableCounter,
 		bool isAvailableAlpha,
 		QString url) const {
-	const auto myVersion = isAvailableAlpha
-		? cAlphaVersion()
-		: uint64(AppVersion);
 	const auto validVersion = (cAlphaVersion() || !isAvailableAlpha);
-	if (!validVersion || availableVersion <= myVersion) {
+	const auto newer = isAvailableAlpha
+		? (availableVersion > cAlphaVersion())
+		: (Updates::MakeUpdateVersion(
+			quint32(availableVersion),
+			availableCounter) > RunningUpdateVersion());
+	if (!validVersion || !newer) {
 		return QString();
 	}
 	const auto versionUrl = url.replace(
@@ -984,6 +1005,7 @@ void HttpLoaderActor::sendRequest() {
 	request.setAttribute(
 		QNetworkRequest::HttpPipeliningAllowedAttribute,
 		true);
+	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 	_reply.reset(_manager.get(request));
 	connect(
 		_reply.get(),
@@ -1604,6 +1626,7 @@ public:
 	rpl::producer<Progress> progress() const;
 	rpl::producer<> failed() const;
 	rpl::producer<> ready() const;
+	rpl::producer<> discarded() const;
 
 	Status status() const;
 	rpl::producer<Status> statusValue() const;
@@ -1611,6 +1634,7 @@ public:
 	void start(bool forceWait, Origin origin = Origin::Automatic);
 	void stop();
 	void test();
+	void discardPending();
 
 	State state() const;
 	int already() const;
@@ -1657,10 +1681,13 @@ private:
 	rpl::event_stream<Progress> _progress;
 	rpl::event_stream<> _failed;
 	rpl::event_stream<> _ready;
+	rpl::event_stream<> _discarded;
 	Implementation _httpImplementation;
 	Implementation _mtpImplementation;
 	Implementation _flatpakImplementation;
 	std::shared_ptr<Loader> _activeLoader;
+	bool _unpacking = false;
+	bool _discardUnpacked = false;
 	bool _usingMtprotoLoader = (cAlphaVersion() != 0);
 	base::weak_ptr<Main::Session> _session;
 
@@ -1708,6 +1735,10 @@ rpl::producer<> Updater::failed() const {
 
 rpl::producer<> Updater::ready() const {
 	return _ready.events();
+}
+
+rpl::producer<> Updater::discarded() const {
+	return _discarded.events();
 }
 
 void Updater::check() {
@@ -1782,6 +1813,20 @@ void Updater::notifyStatus() {
 	if (_statusChanges.has_consumers()) {
 		_statusChanges.fire(status());
 	}
+}
+
+// Every package is signed for the stable channel, so the check before
+// installing cannot refuse a package that a channel the user left offered.
+void Updater::discardPending() {
+	if (_unpacking) {
+		_discardUnpacked = true;
+		return;
+	}
+	stop();
+	ClearAll();
+	cSetLastUpdateCheck(0);
+	_discarded.fire({});
+	start(false);
 }
 
 auto Updater::state() const -> State {
@@ -1897,6 +1942,7 @@ void Updater::start(bool forceWait, Origin origin) {
 		}
 #endif // !Q_OS_WIN && !Q_OS_MACOS
 	} else if (sendRequest) {
+		_mtpImplementation.failed = true;
 		_origin = origin;
 		if (!_proxyLifetime && IsAppLaunched()) {
 			App().proxyChanges(
@@ -1904,23 +1950,13 @@ void Updater::start(bool forceWait, Origin origin) {
 				proxyChanged();
 			}, _proxyLifetime);
 		}
-		if (BuildIsCanary || HttpGoesAroundProxy()) {
-			// Canary builds discover updates only through their own MTP
-			// channels, the v1 HTTP feed serves other channels.
+		if (HttpGoesAroundProxy()) {
 			startImplementation(&_httpImplementation, nullptr);
 		} else {
 			startImplementation(
 				&_httpImplementation,
 				std::make_unique<HttpChecker>(_testing));
 		}
-		startImplementation(
-			&_mtpImplementation,
-			BuildIsCanary
-				? std::make_unique<MtpChecker>(
-					LookupCanaryPrivateSession(_session),
-					_testing)
-				: nullptr);
-
 		_checking.fire({});
 	} else {
 		_timer.callOnce((updateInSecs + 5) * crl::time(1000));
@@ -2065,6 +2101,7 @@ void Updater::finalize(QString filepath) {
 	_retryTimer.cancel();
 	_activeLoader = nullptr;
 	_phase = Phase::Unpacking;
+	_unpacking = true;
 	notifyStatus();
 	crl::async([=] {
 		const auto ready = UnpackUpdate(filepath);
@@ -2075,7 +2112,11 @@ void Updater::finalize(QString filepath) {
 }
 
 void Updater::unpackDone(bool ready) {
-	if (ready) {
+	_unpacking = false;
+	if (base::take(_discardUnpacked)) {
+		discardPending();
+		return;
+	} else if (ready) {
 		_ready.fire({});
 	} else {
 		ClearAll();
@@ -2131,6 +2172,10 @@ rpl::producer<> UpdateChecker::ready() const {
 	return _updater->ready();
 }
 
+rpl::producer<> UpdateChecker::discarded() const {
+	return _updater->discarded();
+}
+
 void UpdateChecker::start(bool forceWait) {
 	_updater->start(forceWait);
 }
@@ -2145,6 +2190,10 @@ void UpdateChecker::setMtproto(base::weak_ptr<Main::Session> session) {
 
 void UpdateChecker::stop() {
 	_updater->stop();
+}
+
+void UpdateChecker::discardPending() {
+	_updater->discardPending();
 }
 
 auto UpdateChecker::state() const
@@ -2217,7 +2266,8 @@ namespace {
 				ClearAll();
 				return false;
 			}
-			if (!BuildIsCanary || canaryVersion <= RunningUpdateVersion()) {
+			if ((!BuildIsCanary && !AyuBuildNumber())
+				|| canaryVersion <= RunningUpdateVersion()) {
 				LOG(("Update Error: cant install canary version %1 having version %2").arg(canaryVersion).arg(RunningUpdateVersion()));
 				ClearAll();
 				return false;
@@ -2465,14 +2515,14 @@ void UpdateApplication() {
 #ifdef OS_WIN_STORE
 			return "https://www.microsoft.com/en-us/store/p/telegram-desktop/9nztwsqntd0s";
 #elif defined OS_MAC_STORE // OS_WIN_STORE
-			return "https://itunes.apple.com/ae/app/telegram-desktop/id946399090";
+			return "https://apps.apple.com/app/id946399090";
 #else // OS_WIN_STORE || OS_MAC_STORE
 			if (KSandbox::isFlatpak()) {
 				return "https://flathub.org/apps/details/org.telegram.desktop";
 			} else if (KSandbox::isSnap()) {
 				return "https://snapcraft.io/telegram-desktop";
 			}
-			return "https://t.me/AyuGramReleases";
+			return "https://github.com/Bush2021/ayugram/releases";
 #endif // OS_WIN_STORE || OS_MAC_STORE
 		}();
 		UrlClickHandler::Open(url);
