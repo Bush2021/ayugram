@@ -457,7 +457,8 @@ void PreviewWrap::paintElement(QPainter &p) {
 	const auto document = media ? media->document() : nullptr;
 	if (document
 		&& document->isVideoMessage()
-		&& _item->isIncomingUnreadMedia()) {
+		&& _item->isIncomingUnreadMedia()
+		&& !AyuSettings::getInstance().saveDeletedMessages()) {
 		context.skipDrawingParts
 			= Ui::ChatPaintContext::SkipDrawingParts::Content;
 	}

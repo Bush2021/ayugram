@@ -89,6 +89,7 @@ struct Instance::Streamed {
 	View::PlaybackProgress progress;
 	QSize videoSize;
 	bool clearing = false;
+	bool viewOnceRead = false;
 	rpl::lifetime lifetime;
 };
 
@@ -1587,7 +1588,9 @@ void Instance::handleStreamingUpdate(
 	}, [&](PreloadedVideo) {
 		//emitUpdate(data->type, [](AudioMsgId) { return true; });
 	}, [&](UpdateVideo) {
-		if (IsViewOnceRound(data->streamed->id)) {
+		if (!data->streamed->viewOnceRead
+			&& IsViewOnceRound(data->streamed->id)) {
+			data->streamed->viewOnceRead = true;
 			const auto document = data->streamed->id.audio();
 			document->owner().markMediaRead(document);
 		}
