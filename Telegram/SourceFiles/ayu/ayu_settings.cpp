@@ -45,6 +45,41 @@ void RepaintApp() {
 	}
 }
 
+void resetTranslationCache() {
+	if (const auto manager = Ayu::Translator::TranslateManager::currentInstance()) {
+		manager->resetCache();
+	}
+}
+
+[[nodiscard]] json LinkPreviewRulesToJson(
+		const std::vector<AyuFeatures::LinkPreviewRules::Rule> &rules) {
+	auto result = json::array();
+	for (const auto &rule : rules) {
+		result.push_back(json{ { "from", rule.from }, { "to", rule.to } });
+	}
+	return result;
+}
+
+[[nodiscard]] auto LinkPreviewRulesFromJson(const json &value)
+-> std::vector<AyuFeatures::LinkPreviewRules::Rule> {
+	auto result = std::vector<AyuFeatures::LinkPreviewRules::Rule>();
+	for (const auto &entry : value) {
+		if (!entry.is_object()
+			|| !entry.contains("from")
+			|| !entry["from"].is_string()
+			|| !entry.contains("to")
+			|| !entry["to"].is_string()) {
+			continue;
+		}
+		if (const auto rule = AyuFeatures::LinkPreviewRules::MakeRule(
+				entry["from"].get<QString>(),
+				entry["to"].get<QString>())) {
+			result.push_back(*rule);
+		}
+	}
+	return result;
+}
+
 template <typename Type>
 [[nodiscard]] Type ValueOr(
 		const json &j,
@@ -1521,6 +1556,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"cjkSpacingWhenSending", s._cjkSpacingWhenSending.current()},
 		{"cjkSpacingWhenEditing", s._cjkSpacingWhenEditing.current()},
 		{"showForwardOriginalDate", s._showForwardOriginalDate.current()},
+		{"linkPreviewRules", LinkPreviewRulesToJson(s._linkPreviewRules.current())},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1653,6 +1689,9 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._cjkSpacingWhenSending = ValueOr(j, "cjkSpacingWhenSending", defaults._cjkSpacingWhenSending.current());
 	s._cjkSpacingWhenEditing = ValueOr(j, "cjkSpacingWhenEditing", defaults._cjkSpacingWhenEditing.current());
 	s._showForwardOriginalDate = ValueOr(j, "showForwardOriginalDate", defaults._showForwardOriginalDate.current());
+	s._linkPreviewRules = (j.contains("linkPreviewRules") && j["linkPreviewRules"].is_array())
+		? LinkPreviewRulesFromJson(j["linkPreviewRules"])
+		: defaults._linkPreviewRules.current();
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
