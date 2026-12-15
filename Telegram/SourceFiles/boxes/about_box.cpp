@@ -47,11 +47,11 @@ rpl::producer<TextWithEntities> Text() {
 		lt_gpl_link,
 		rpl::single(tr::link(
 			"GNU GPL",
-			"https://github.com/AyuGram/AyuGramDesktop/blob/dev/LICENSE")),
+			"https://github.com/Bush2021/ayugram/blob/dev/LICENSE")),
 		lt_github_link,
 		rpl::single(tr::link(
 			"GitHub",
-			"https://github.com/AyuGram/AyuGramDesktop")),
+			"https://github.com/Bush2021/ayugram")),
 		tr::marked);
 }
 
@@ -94,17 +94,13 @@ void AboutBox(
 	addText(Text());
 
 	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
-	if (controller) {
-		const auto weak = base::make_weak(controller);
-		box->addLeftButton(rpl::single(u"@AyuGramReleases"_q), [=] {
+	box->addLeftButton(
+		rpl::single(QString("GitHub Releases")),
+		[box]
+		{
 			box->closeBox();
-			if (const auto strong = weak.get()) {
-				strong->showPeerByLink(Window::PeerByLinkInfo{
-					.usernameOrId = u"ayugramreleases"_q,
-				});
-			}
+			File::OpenUrl("https://github.com/Bush2021/ayugram/releases");
 		});
-	}
 
 	box->setWidth(st::aboutWidth);
 }
