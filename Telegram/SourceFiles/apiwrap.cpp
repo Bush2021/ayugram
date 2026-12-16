@@ -5957,7 +5957,6 @@ void ApiWrap::sendMediaWithRandomId(
 		Api::SendOptions options,
 		uint64 randomId,
 		Fn<void(bool)> done) {
-	applyGhostScheduling(_session, options);
 	if (options.welcomeTemplate) {
 		const auto owned = _session->welcomeMessages().owns(item);
 		if (owned) {
@@ -5984,6 +5983,7 @@ void ApiWrap::sendMediaWithRandomId(
 		return;
 	}
 
+	applyGhostScheduling(_session, options);
 	auto caption = item->originalText();
 	TextUtilities::Trim(caption);
 	const auto captionNormalized = reverseLocalPremiumEmoji(

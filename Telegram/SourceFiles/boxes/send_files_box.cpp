@@ -3044,10 +3044,19 @@ void SendFilesBox::send(
 		_list.files,
 		int64(0),
 		[](int64 sum, const auto &file) { return sum + file.size; });
-	applyGhostScheduling(
-		&_show->session(),
-		options,
-		getScheduleTime(sumSize));
+	const auto group = _toPeer->isChat() || _toPeer->isMegagroup();
+	// Telegram posts a scheduled command file to the whole group.
+	const auto ephemeralCommand = group
+		&& (_list.files.size() == 1)
+		&& IsEphemeralCommandFileCaption(
+			_toPeer->owner().history(_toPeer),
+			fieldText());
+	if (!ephemeralCommand) {
+		applyGhostScheduling(
+			&_show->session(),
+			options,
+			getScheduleTime(sumSize));
+	}
 
 	if (options.scheduled
 		&& ranges::any_of(_list.files, &Ui::PreparedFile::ttlSeconds)) {
@@ -3069,7 +3078,6 @@ void SendFilesBox::send(
 	if (!options.price) {
 		options.price = tagPrice();
 	}
-	const auto group = _toPeer->isChat() || _toPeer->isMegagroup();
 	const auto queryComposer = _privateReplyId || (_preparing && group);
 	const auto composer = (queryComposer && _composerReplyTo)
 		? _composerReplyTo()
