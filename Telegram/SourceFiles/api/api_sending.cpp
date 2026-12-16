@@ -836,6 +836,7 @@ void ForwardSavedMusic(
 		.origin = item->fullId(),
 	};
 	const auto api = &action.history->session().api();
+	applyGhostScheduling(action);
 	action.clearDraft = false;
 	action.generateLocal = true;
 	api->sendAction(action);
