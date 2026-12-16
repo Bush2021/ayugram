@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "core/core_screenshot_protection.h"
 #include "core/core_settings.h"
+#include "core/core_syntax_highlighting.h"
 #include "core/update_checker.h"
 #include "core/shortcuts.h"
 #include "core/sandbox.h"
@@ -363,6 +364,7 @@ void Application::run() {
 	Ui::StartCachedCorners();
 	Ui::Emoji::Init();
 	Ui::PreloadTextSpoilerMask(_lifetime);
+	SetupSyntaxHighlighting();
 	startShortcuts();
 	startEmojiImageLoader();
 	startSystemDarkModeViewer();
@@ -1639,7 +1641,8 @@ Window::Controller *Application::separateWindowFor(
 
 not_null<Window::Controller*> Application::ensureSeparateWindowFor(
 		Window::SeparateId id,
-		MsgId showAtMsgId) {
+		MsgId showAtMsgId,
+		const MessageHighlightId &highlight) {
 	const auto activate = [&](not_null<Window::Controller*> window) {
 		window->activate();
 		return window;
@@ -1648,10 +1651,13 @@ not_null<Window::Controller*> Application::ensureSeparateWindowFor(
 		if (id.thread
 			&& id.type == Window::SeparateType::Chat
 			&& !passcodeLocked()) {
+			auto params = Window::SectionShow(
+				Window::SectionShow::Way::ClearStack);
+			params.highlight = highlight;
 			existing->sessionController()->showThread(
 				id.thread,
 				showAtMsgId,
-				Window::SectionShow::Way::ClearStack);
+				params);
 		}
 		return activate(existing);
 	}
@@ -1660,7 +1666,7 @@ not_null<Window::Controller*> Application::ensureSeparateWindowFor(
 
 	const auto result = _windows.emplace(
 		id,
-		std::make_unique<Window::Controller>(id, showAtMsgId)
+		std::make_unique<Window::Controller>(id, showAtMsgId, highlight)
 	).first->second.get();
 	processCreatedWindow(result);
 	if (passcodeLocked()) {

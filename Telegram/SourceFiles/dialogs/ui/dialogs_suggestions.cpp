@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_filters.h"
 #include "data/data_download_manager.h"
 #include "data/data_folder.h"
+#include "data/data_forum_topic.h"
 #include "data/data_messages.h"
 #include "data/data_peer_values.h"
 #include "data/data_search_controller.h"
@@ -2481,8 +2482,8 @@ void Suggestions::updatePostsSearchVisibleRange() {
 void Suggestions::showSearchResult(
 		const ChosenRow &row,
 		const QString &query) {
-	const auto history = row.key.history();
-	if (!history) {
+	const auto thread = row.key.thread();
+	if (!thread) {
 		return;
 	}
 	_persist = true;
@@ -2491,10 +2492,16 @@ void Suggestions::showSearchResult(
 		Window::SectionShow::Way::ClearStack);
 	params.highlight = Window::SearchHighlightId(query);
 	if (row.newWindow) {
-		_controller->showInNewWindow(history->peer, showAtMsgId);
+		_controller->showInNewWindow(
+			Window::SeparateId(thread),
+			showAtMsgId,
+			params.highlight);
 		_closeRequests.fire({});
 	} else {
-		_controller->showThread(history, showAtMsgId, params);
+		if (const auto topic = thread->asTopic()) {
+			topic->owner().saveViewAsMessages(topic->forum(), false);
+		}
+		_controller->showThread(thread, showAtMsgId, params);
 	}
 }
 
@@ -2514,9 +2521,17 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 			_postsSearch->setAllowedStars(0);
 		} else {
 			using namespace Settings;
-			const auto done = [=](Settings::SmallBalanceResult result) {
+			const auto query = _postsSearchQuery;
+			const auto done = crl::guard(this, [=](
+					Settings::SmallBalanceResult result) {
+				if (_hidden) {
+					return;
+				}
 				if (result == Settings::SmallBalanceResult::Success
 					|| result == Settings::SmallBalanceResult::Already) {
+					if (_postsSearchQuery != query) {
+						return;
+					}
 					const auto spent = _postsSearch->setAllowedStars(stars);
 					if (spent > 0) {
 						_controller->showToast({
@@ -2530,7 +2545,7 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 						});
 					}
 				}
-			};
+			});
 			MaybeRequestBalanceIncrease(
 				_controller->uiShow(),
 				stars,

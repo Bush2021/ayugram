@@ -266,6 +266,48 @@ constexpr auto kPreviewPostsLimit = 3;
 	Unexpected("Chat type filter in search results.");
 }
 
+[[nodiscard]] int FindSearchResult(
+		const std::vector<std::unique_ptr<FakeRow>> &results,
+		FakeRow *row) {
+	const auto i = ranges::find(
+		results,
+		row,
+		&std::unique_ptr<FakeRow>::get);
+	return (i != end(results)) ? int(i - begin(results)) : -1;
+}
+
+template <typename Predicate>
+int RemoveSearchResults(
+		std::vector<std::unique_ptr<FakeRow>> &results,
+		Predicate removing,
+		int &selected,
+		int &pressed) {
+	const auto survivorAt = [&](int index) {
+		return (base::in_range(index, 0, results.size())
+			&& !removing(results[index]))
+			? results[index].get()
+			: nullptr;
+	};
+	const auto selectedRow = survivorAt(selected);
+	const auto pressedRow = survivorAt(pressed);
+	const auto wasCount = int(results.size());
+	results.erase(ranges::remove_if(results, removing), end(results));
+	const auto removed = wasCount - int(results.size());
+	if (removed > 0) {
+		selected = FindSearchResult(results, selectedRow);
+
+		// Don't let a press on a shifted row open a different result.
+		const auto index = FindSearchResult(results, pressedRow);
+		if (index != pressed) {
+			if (index >= 0) {
+				results[index]->stopLastRipple();
+			}
+			pressed = -1;
+		}
+	}
+	return removed;
+}
+
 } // namespace
 
 struct InnerWidget::CollapsedRow {
@@ -355,6 +397,8 @@ InnerWidget::InnerWidget(
 			}
 		}
 	}, lifetime());
+
+	Ui::SubscribeToVideoUserpicsPowerSaving(this, &_videoUserpics);
 
 	session().api().readMetrics().flushRequests(
 	) | rpl::on_next([=] {
@@ -892,7 +936,7 @@ int InnerWidget::filteredOffset() const {
 }
 
 int InnerWidget::filteredIndex(int y) const {
-	return ranges::lower_bound(
+	return ranges::upper_bound(
 		_filterResults,
 		y,
 		ranges::less(),
@@ -943,7 +987,7 @@ int InnerWidget::previewOffset() const {
 int InnerWidget::searchedOffset() const {
 	auto result = previewOffset();
 	if (!_previewResults.empty()) {
-		result += (_previewResults.size() * st::dialogsRowHeight)
+		result += (_previewResults.size() * _st->height)
 			+ st::searchedBarHeight;
 	}
 	return result;
@@ -1680,7 +1724,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			auto skip = filteredOffset();
 			auto from = filteredIndex(r.y() - skip);
 			auto to = std::min(
-				filteredIndex(r.y() + r.height() - skip) + 1,
+				filteredIndex(r.bottom() - skip) + 1,
 				int(_filterResults.size()));
 			const auto height = filteredHeight(from);
 			p.translate(0, height);
@@ -3655,22 +3699,13 @@ void InnerWidget::dialogRowReplaced(
 	}
 	auto found = false;
 	if (_state == WidgetState::Filtered) {
-		auto top = 0;
-		for (auto i = _filterResults.begin(); i != _filterResults.end();) {
-			if (i->row == oldRow) { // this row is shown in filtered and maybe is in contacts!
-				found = true;
-				top = i->top;
-				if (!newRow) {
-					i = _filterResults.erase(i);
-					continue;
-				}
-				i->row = newRow;
-			}
-			if (found) {
-				i->top = top;
-				top += i->row->height();
-			}
-			++i;
+		const auto i = ranges::find(
+			_filterResults,
+			oldRow,
+			[](const FilterResult &result) { return result.row.get(); });
+		if (i != end(_filterResults)) {
+			found = true;
+			replaceFilterResult(i, newRow);
 		}
 	}
 	if (_selected == oldRow) {
@@ -3692,6 +3727,31 @@ void InnerWidget::dialogRowReplaced(
 	}
 	if (found) {
 		refresh();
+	}
+}
+
+void InnerWidget::replaceFilterResult(
+		std::vector<FilterResult>::iterator first,
+		Row *newRow) {
+	const auto oldRow = first->row;
+	auto top = first->top;
+	for (auto i = first; i != end(_filterResults);) {
+		if (i->row == oldRow) { // this row is shown in filtered and maybe is in contacts!
+			if (!newRow) {
+				if (i - begin(_filterResults) <= _filteredPressed) {
+					setFilteredPressed(-1, false, false);
+				}
+				i = _filterResults.erase(i);
+				continue;
+			}
+			i->row = newRow;
+		}
+		i->top = top;
+		top += i->row->height();
+		++i;
+	}
+	if (_filteredSelected >= int(_filterResults.size())) {
+		_filteredSelected = -1;
 	}
 }
 
@@ -3766,11 +3826,7 @@ void InnerWidget::handleChatListEntryRefreshes() {
 					key,
 					&FilterResult::key);
 				if (i != _filterResults.end()) {
-					if (_filteredSelected == (i - _filterResults.begin())
-						&& (i + 1) == _filterResults.end()) {
-						_filteredSelected = -1;
-					}
-					_filterResults.erase(i);
+					replaceFilterResult(i, nullptr);
 				}
 				_updated.fire({});
 			}
@@ -4948,6 +5004,7 @@ void InnerWidget::clearSearchResults(bool alsoPeerSearchResults) {
 		_idSearchResults.clear();
 	}
 	_searchResults.clear();
+	_searchedSelected = _searchedPressed = -1;
 	_searchedCount = _searchedMigratedCount = 0;
 }
 
@@ -4963,10 +5020,12 @@ void InnerWidget::clearPeerSearchResults() {
 		}
 	}
 	_peerSearchResults.clear();
+	_peerSearchSelected = _peerSearchPressed = -1;
 }
 
 void InnerWidget::clearPreviewResults() {
 	_previewResults.clear();
+	_previewSelected = _previewPressed = -1;
 	_previewCount = 0;
 }
 
@@ -5023,21 +5082,20 @@ void InnerWidget::trackResultsHistory(not_null<History*> history) {
 	if (const auto forum = peer->forum()) {
 		forum->topicDestroyed(
 		) | rpl::on_next([=](not_null<Data::ForumTopic*> topic) {
-			auto removed = false;
-			const auto sfrom = ranges::remove(
+			const auto searchedRemoved = RemoveSearchResults(
 				_searchResults,
-				topic.get(),
-				&FakeRow::topic);
-			if (sfrom != end(_searchResults)) {
-				_searchResults.erase(sfrom, end(_searchResults));
-				removed = true;
-			}
-			const auto ffrom = ranges::remove(
+				[&](const std::unique_ptr<FakeRow> &row) {
+					return row->topic() == topic;
+				},
+				_searchedSelected,
+				_searchedPressed);
+			auto removed = (searchedRemoved > 0);
+			const auto i = ranges::find(
 				_filterResults,
 				Key(topic),
 				&FilterResult::key);
-			if (ffrom != end(_filterResults)) {
-				_filterResults.erase(ffrom, end(_filterResults));
+			if (i != end(_filterResults)) {
+				replaceFilterResult(i, nullptr);
 				removed = true;
 			}
 			_filterResultsGlobal.erase(Key(topic));
@@ -5200,55 +5258,26 @@ void InnerWidget::visibleTopBottomUpdated(
 }
 
 void InnerWidget::itemRemoved(not_null<const HistoryItem*> item) {
-	const auto previewRow = [&](int index) {
-		return base::in_range(index, 0, _previewResults.size())
-			? _previewResults[index].get()
-			: nullptr;
+	const auto removing = [&](const std::unique_ptr<FakeRow> &row) {
+		return row->item() == item;
 	};
-	const auto previewSelected = previewRow(_previewSelected);
-	const auto previewPressed = previewRow(_previewPressed);
-	const auto wasPreviewCount = _previewResults.size();
-	_previewResults.erase(
-		ranges::remove(_previewResults, item, [](const auto &row) {
-			return row->item().get();
-		}),
-		end(_previewResults));
-	if (wasPreviewCount != _previewResults.size()) {
-		const auto previewIndex = [&](FakeRow *row) {
-			const auto i = ranges::find(
-				_previewResults,
-				row,
-				&std::unique_ptr<FakeRow>::get);
-			return (row && i != end(_previewResults))
-				? int(i - begin(_previewResults))
-				: -1;
-		};
-		_previewSelected = previewIndex(previewSelected);
-
-		// Don't let a press on a shifted row open a different post.
-		const auto pressed = previewIndex(previewPressed);
-		if (pressed != _previewPressed) {
-			if (pressed >= 0) {
-				_previewResults[pressed]->stopLastRipple();
-			}
-			_previewPressed = -1;
-		}
+	const auto previewRemoved = RemoveSearchResults(
+		_previewResults,
+		removing,
+		_previewSelected,
+		_previewPressed);
+	const auto searchedRemoved = RemoveSearchResults(
+		_searchResults,
+		removing,
+		_searchedSelected,
+		_searchedPressed);
+	if (searchedRemoved > 0) {
+		auto &count = (item->history() == _searchInMigrated)
+			? _searchedMigratedCount
+			: _searchedCount;
+		count = std::max(count - searchedRemoved, 0);
 	}
-	int wasCount = _searchResults.size();
-	for (auto i = _searchResults.begin(); i != _searchResults.end();) {
-		if ((*i)->item() == item) {
-			i = _searchResults.erase(i);
-			if (item->history() == _searchInMigrated) {
-				if (_searchedMigratedCount > 0) --_searchedMigratedCount;
-			} else {
-				if (_searchedCount > 0) --_searchedCount;
-			}
-		} else {
-			++i;
-		}
-	}
-	if (wasCount != _searchResults.size()
-		|| wasPreviewCount != _previewResults.size()) {
+	if (previewRemoved > 0 || searchedRemoved > 0) {
 		refresh();
 	}
 }
@@ -5313,35 +5342,34 @@ void InnerWidget::searchReceived(
 		: (!_openedForum || _searchState.inChat.topic())
 		? _searchState.inChat
 		: Key(_openedForum->history());
+	const auto append = [&](not_null<HistoryItem*> item, bool preview) {
+		auto &results = preview ? _previewResults : _searchResults;
+		const auto shared = std::make_shared<FakeRow*>(nullptr);
+		auto row = std::make_unique<FakeRow>(key, item, [=] {
+			repaintSearchResult(*shared, preview);
+		});
+		*shared = row.get();
+		results.push_back(std::move(row));
+	};
 	if (inject
 		&& (globalSearch
 			|| !_searchState.inChat
 			|| inject->history() == _searchState.inChat.history())) {
 		Assert(_searchResults.empty());
 		Assert(!toPreview);
-		const auto index = int(_searchResults.size());
-		_searchResults.push_back(
-			std::make_unique<FakeRow>(
-				key,
-				inject,
-				[=] { repaintSearchResult(index); }));
+		append(inject, false);
 		trackResultsHistory(inject->history());
 		++fullCount;
 	}
-	auto &results = toPreview ? _previewResults : _searchResults;
 	for (const auto &item : messages) {
 		const auto history = item->history();
 		if (toPreview || !uniquePeers || !hasHistoryInResults(history)) {
-			const auto index = int(results.size());
-			const auto repaint = toPreview
-				? Fn<void()>([=] { repaintSearchResult(index); })
-				: [=] { repaintPreviewResult(index); };
-			results.push_back(
-				std::make_unique<FakeRow>(key, item, repaint));
+			append(item, toPreview);
 			trackResultsHistory(history);
 			if (!toPreview && uniquePeers && !history->unreadCountKnown()) {
 				history->owner().histories().requestDialogEntry(history);
-			} else if (toPreview && results.size() >= kPreviewPostsLimit) {
+			} else if (toPreview
+				&& _previewResults.size() >= kPreviewPostsLimit) {
 				break;
 			}
 		}
@@ -5877,20 +5905,15 @@ void InnerWidget::updateSearchIn() {
 	}, _searchState.tab, peerTabType, fromImage, fromName);
 }
 
-void InnerWidget::repaintSearchResult(int index) {
-	rtlupdate(
-		0,
-		searchedOffset() + index * _st->height,
-		width(),
-		_st->height);
-}
-
-void InnerWidget::repaintPreviewResult(int index) {
-	rtlupdate(
-		0,
-		previewOffset() + index * _st->height,
-		width(),
-		_st->height);
+void InnerWidget::repaintSearchResult(FakeRow *row, bool preview) {
+	const auto index = FindSearchResult(
+		preview ? _previewResults : _searchResults,
+		row);
+	if (index < 0) {
+		return;
+	}
+	const auto top = preview ? previewOffset() : searchedOffset();
+	rtlupdate(0, top + index * _st->height, width(), _st->height);
 }
 
 bool InnerWidget::computeSearchWithPostsPreview() const {
@@ -7751,7 +7774,7 @@ QAccessible::Role InnerWidget::accessibilityChildSubItemRole() const {
 	return QAccessible::Cell;
 }
 
-QString InnerWidget::accessibilityChildSubItemName(
+QString InnerWidget::accessibilityChildSubItemDescription(
 		int row,
 		int column) const {
 	if (_state == WidgetState::Default) {
@@ -7778,7 +7801,7 @@ QString InnerWidget::accessibilityChildSubItemName(
 	return {};
 }
 
-QString InnerWidget::accessibilityChildSubItemValue(
+QString InnerWidget::accessibilityChildSubItemName(
 		int row,
 		int column) const {
 	if (_state == WidgetState::Default) {

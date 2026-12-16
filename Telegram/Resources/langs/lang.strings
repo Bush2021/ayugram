@@ -1012,6 +1012,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_power_chat_background" = "Wallpaper rotation";
 "lng_settings_power_chat_spoiler" = "Animated spoiler effect";
 "lng_settings_power_chat_effects" = "Effects in messages";
+"lng_settings_power_chat_userpics" = "Animated profile pictures";
 "lng_settings_power_calls" = "Animations in Calls";
 "lng_settings_power_ui" = "Interface animations";
 "lng_settings_power_auto" = "Save Power on Low Battery";
@@ -4395,8 +4396,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_buy_onchain_gas" = "Gas";
 "lng_gift_buy_onchain_total" = "Total";
 "lng_gift_buy_onchain_network_fee" = "Network fee";
-"lng_gift_buy_onchain_move_fee" = "Fee to move to My Gifts: ~{amount} Grams";
-"lng_gift_buy_onchain_fees_total" = "Total network fees: ~{amount} Grams";
+"lng_gift_buy_onchain_network_fee_approx" = "Network fee: ~{amount} Grams";
 "lng_gift_buy_onchain_move_pending" = "The gift will appear in My Gifts once the transfer is confirmed. If the transfer fails, it will stay in {path}.";
 "lng_gift_buy_wallet_repriced" = "The price in Grams has changed. Check the new amount and press Buy again.";
 "lng_gift_buy_wallet_link" = "Buy with Grams from My Wallet {arrow}";
@@ -4772,6 +4772,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_craft_chance_symbol" = "{percent} chance the crafted gift will have **{name}** symbol.";
 "lng_gift_craft_button" = "Craft {gift}";
 "lng_gift_craft_button_chance" = "{percent} Success Chance";
+"lng_gift_craft_purchasing" = "Purchase in progress...";
+"lng_gift_craft_confirming_title" = "Confirming purchase…";
+"lng_gift_craft_confirming_about" = "You can craft once it's done.";
 "lng_gift_craft_select_title" = "Select Gifts";
 "lng_gift_craft_select_your" = "Your gifts";
 "lng_gift_craft_select_none" = "You don't have other gifts from this collection.";
@@ -5507,7 +5510,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_bot_add_to_menu" = "{bot} asks your permission to be added as an option to your attachment menu so you can access it from any chat.";
 "lng_bot_add_to_menu_done" = "Bot added to the menu.";
 "lng_bot_will_be_added" = "{bot} shortcuts will be added to the attachment menu and the main menu.";
-"lng_bot_side_menu_new" = "NEW";
 "lng_bot_menu_not_supported" = "This bot can't be added to the attachment menu.";
 "lng_bot_menu_button" = "Menu";
 "lng_bot_close_warning_title" = "Warning";
@@ -8609,6 +8611,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stealth_mode_already_about" = "The creators of stories you view in the next **{left}** won't see you in the viewers' lists.";
 
 "lng_stories_link_invalid" = "This link is broken or has expired.";
+"lng_stories_link_view_as" = "View as {account}?";
+"lng_stories_link_view_about" = "{author} will be able to see that you viewed their story.";
 "lng_stories_live_finished" = "The live story has ended.";
 
 "lng_stats_title" = "Statistics";

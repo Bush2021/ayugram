@@ -118,6 +118,16 @@ void UpdateStickerSetIdentifier(
 		|| (code >= 0x2066 && code <= 0x2069);
 }
 
+void CancelWaveformCount(const VoiceWaveform &waveform) {
+	if (!waveform.isEmpty()
+		&& waveform[0] == -1
+		&& waveform.size() > int32(sizeof(TaskId))) {
+		auto taskId = TaskId();
+		memcpy(&taskId, waveform.constData() + 1, sizeof(taskId));
+		Local::cancelTask(taskId);
+	}
+}
+
 } // namespace
 
 QString FileNameUnsafe(
@@ -327,13 +337,7 @@ bool StickerData::isWebm() const {
 }
 
 VoiceData::~VoiceData() {
-	if (!waveform.isEmpty()
-		&& waveform[0] == -1
-		&& waveform.size() > int32(sizeof(TaskId))) {
-		auto taskId = TaskId();
-		memcpy(&taskId, waveform.constData() + 1, sizeof(taskId));
-		Local::cancelTask(taskId);
-	}
+	CancelWaveformCount(waveform);
 }
 
 DocumentData::DocumentData(not_null<Data::Session*> owner, DocumentId id)
@@ -465,6 +469,7 @@ void DocumentData::setattributes(
 			}
 			if (const auto voiceData = voice() ? voice() : round()) {
 				_duration = data.vduration().v * crl::time(1000);
+				CancelWaveformCount(voiceData->waveform);
 				voiceData->waveform = documentWaveformDecode(
 					data.vwaveform().value_or_empty());
 				voiceData->wavemax = voiceData->waveform.empty()

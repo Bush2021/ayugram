@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_flags.h"
 #include "data/data_peer_common.h"
 #include "data/data_types.h"
+#include "data/data_user_names.h"
 #include "ui/userpic_view.h"
 
 struct BotInfo;
@@ -630,6 +631,9 @@ protected:
 		const QString &newName,
 		const QString &newNameOrPhone,
 		const QString &newUsername);
+	void updateUsernames(
+		Data::UsernamesInfo &info,
+		const Data::Usernames &newUsernames);
 	void updateUserpic(PhotoId photoId, MTP::DcId dcId, bool hasVideo);
 	void clearUserpic();
 	void invalidateEmptyUserpic();
@@ -637,6 +641,7 @@ protected:
 
 private:
 	void fillNames();
+	void refreshNameWords();
 	[[nodiscard]] not_null<Ui::EmptyUserpic*> ensureEmptyUserpic() const;
 	[[nodiscard]] virtual auto unavailableReasons() const
 		-> const std::vector<Data::UnavailableReason> &;
