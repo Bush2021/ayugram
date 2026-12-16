@@ -1,33 +1,38 @@
 ---
 name: release-notes
-description: Write release notes for a Bush2021/ayugram release, usually the draft that the Prepare release workflow made, before it is published. Links the matching Telegram Desktop release, any new AyuGram releases, and summarizes this fork's own commits.
+description: Draft English release notes for Bush2021/ayugram, separating AyuGram Desktop highlights from changes made in this fork, including after sync-ayu.
 ---
 
 # Release Notes
 
-Argument: tag (default: the newest draft, else the latest release). Compare against the previous published release.
+Use the requested tag or the newest draft, falling back to the latest published version. Compare with the previous published version, including prereleases. Skip the rolling `nightly` and `updates` releases.
 
-A draft has no tag yet; its commit is `targetCommitish` in `gh release view <tag> --json targetCommitish`. A published release's tag exists on `origin`, and a local tag of the same name usually came from `tg` and points elsewhere. Resolve published tags with `git ls-remote origin refs/tags/<tag>` and compare those SHAs, never the local tags.
+Read a draft's `targetCommitish` with `gh release view <tag> -R Bush2021/ayugram --json targetCommitish`. Resolve published tags with `git ls-remote origin refs/tags/<tag>`. Local tags often point to Telegram Desktop.
 
-- Link the Telegram Desktop release with the same tag, and AyuGram releases published since the previous release.
-- List fork-only commits (not in `tg/dev` or `ayu/dev`), plus new Bush2021 commits in forked submodules. Those submodules are rebased, so skip rebased copies of old commits.
-- Keep user-visible changes only. One line each, linked to its commit.
-- Use present tense for feature and fix entries, with no trailing period.
-- Use named Markdown links for upstream release names and commit references, as shown in the template.
-- Leave the Full Changelog URL bare so GitHub renders it.
+## Attribute changes
+
+Compare the two release trees with `git diff PREV_SHA TARGET_SHA`. After sync-ayu, rewritten commits can repeat features already shipped. Check the final behavior against the previous release and read the original patches, including merge resolutions and co-author credits. Describe each user-visible change once.
+
+- **Upstream** links the matching Telegram Desktop release. Strip the fork's `-rN` suffix only from the Telegram tag. Link new AyuGram Desktop releases included in the target. For unreleased Ayu changes, link the upstream comparison between the Ayu revisions actually included in the two builds. Identify those revisions on Ayu's first-parent history. A shared Telegram merge base can give the wrong range.
+- **Highlights from AyuGram Desktop** goes under Upstream when the release incorporates new Ayu work. Summarize the main changes users get, grouped by feature. The upstream link covers these bullets. Skip changes excluded by fork policy and features already available in the previous build.
+- **Changes in this fork** covers only this fork's new behavior, including new Bush2021 work in forked submodules. Check the pinned submodule revisions for rebased copies. If the fork extends an upstream feature, describe only the extra behavior here. Link each entry to the commit in the repository that ships it.
+
+Check local release notes in `.local/HANDOFF.md` for one-time upgrade steps. Verify they apply to this version and put any required user action next to the affected change. Keep internal details private.
+
+Omit empty sections. Use short bullets, present tense and no trailing periods. Keep the fork's full tags in the bare Full Changelog URL.
 
 ```markdown
 ## Upstream
-- [Telegram Desktop TAG](https://github.com/telegramdesktop/tdesktop/releases/tag/TAG)
-- [AyuGram vX.Y.Z](https://github.com/AyuGram/AyuGramDesktop/releases/tag/vX.Y.Z)
+- [Telegram Desktop TG_TAG](https://github.com/telegramdesktop/tdesktop/releases/tag/TG_TAG)
+- [AyuGram Desktop (OLD...NEW)](https://github.com/AyuGram/AyuGramDesktop/compare/OLD...NEW)
 
-## Features
-- <change> ([abc1234](<commit link>))
+### Highlights from AyuGram Desktop
+- <upstream highlight>
 
-## Fixes
-- <fix> ([abc1234](<commit link>))
+## Changes in this fork
+- <fork change> ([abc1234](<commit link>))
 
 **Full Changelog**: https://github.com/Bush2021/ayugram/compare/PREV...TAG
 ```
 
-Show the draft. Update the release only after approval.
+Show the draft. Obtain explicit approval immediately before editing a GitHub release. Publishing requires separate approval.
