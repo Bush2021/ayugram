@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
+#include "data/data_premium_limits.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_send_action.h"
@@ -6963,9 +6964,16 @@ void InnerWidget::setupShortcuts() {
 					? (filtersCount - 1)
 					: std::clamp(index, 0, filtersCount - 1);
 				request->check(command) && request->handle([=] {
-					if (select <= filtersCount) {
-						_controller->setActiveChatsFilter(
-							filters->lookupId(select));
+					const auto id = filters->lookupId(select);
+					const auto &list = filters->list();
+					const auto position = int(ranges::find(
+						list,
+						id,
+						&Data::ChatFilter::id
+					) - begin(list));
+					const auto limits = Data::PremiumLimits(&session());
+					if (!id || position <= limits.dialogFiltersCurrent()) {
+						_controller->setActiveChatsFilter(id);
 					}
 					return true;
 				});
@@ -7774,31 +7782,44 @@ QAccessible::Role InnerWidget::accessibilityChildSubItemRole() const {
 	return QAccessible::Cell;
 }
 
-QString InnerWidget::accessibilityChildSubItemDescription(
+std::optional<SubItem> InnerWidget::accessibilitySubItemAt(
 		int row,
 		int column) const {
+	const auto subItem = [&](const Row *chat) -> std::optional<SubItem> {
+		if (!chat) {
+			return std::nullopt;
+		}
+		const auto &active = activeSubItems(chat);
+		if (column < 0 || column >= int(active.size())) {
+			return std::nullopt;
+		}
+		return active[column];
+	};
 	if (_state == WidgetState::Default) {
 		const auto ref = defaultChildAt(row);
-		if (!ref || !ref->row) {
-			return {};
-		}
-		const auto &active = activeSubItems(ref->row);
-		if (column < 0 || column >= int(active.size())) {
-			return {};
-		}
-		return SubItemLabel(active[column]);
+		return ref ? subItem(ref->row) : std::nullopt;
 	} else if (_state == WidgetState::Filtered) {
 		const auto ref = filteredChildAt(row);
 		if (!ref || ref->cohort != AccessibilityCohort::Filtered) {
-			return {};
+			return std::nullopt;
 		}
-		const auto &active = activeSubItems(_filterResults[ref->local].row);
-		if (column < 0 || column >= int(active.size())) {
-			return {};
-		}
-		return SubItemLabel(active[column]);
+		return subItem(_filterResults[ref->local].row);
 	}
-	return {};
+	return std::nullopt;
+}
+
+QString InnerWidget::accessibilityChildSubItemDescription(
+		int row,
+		int column) const {
+	const auto item = accessibilitySubItemAt(row, column);
+	return item ? SubItemLabel(*item) : QString();
+}
+
+QString InnerWidget::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	const auto item = accessibilitySubItemAt(row, column);
+	return item ? SubItemIdentifier(*item) : QString();
 }
 
 QString InnerWidget::accessibilityChildSubItemName(

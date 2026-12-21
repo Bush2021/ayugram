@@ -478,6 +478,10 @@ MainWidget::MainWidget(
 		handleAdaptiveLayoutUpdate();
 	}, lifetime());
 
+	if (isPrimary()) {
+		_controller->setMainWidgetShownValue(shownValue());
+	}
+
 	if (_dialogs) {
 		_dialogs->show();
 	}

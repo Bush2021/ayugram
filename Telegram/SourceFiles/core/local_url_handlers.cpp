@@ -2393,7 +2393,7 @@ bool StartUrlRequiresActivate(const QString &url) {
 void ResolveAndShowUniqueGift(
 		std::shared_ptr<ChatHelpers::Show> show,
 		const QString &slug,
-		::Settings::CreditsEntryBoxStyleOverrides st) {
+		bool inMediaView) {
 	struct Request {
 		base::weak_ptr<Main::Session> weak;
 		QString slug;
@@ -2422,8 +2422,15 @@ void ResolveAndShowUniqueGift(
 		const auto &data = result.data();
 		session->data().processUsers(data.vusers());
 		session->data().processChats(data.vchats());
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		if (const auto gift = Api::FromTL(session, data.vgift())) {
-			Core::App().hideMediaView();
+			if (!inMediaView) {
+				Core::App().hideMediaView();
+			} else if (!show->valid() || (&show->session() != session)) {
+				return;
+			}
 
 			using namespace ::Settings;
 			show->show(Box(
@@ -2431,7 +2438,9 @@ void ResolveAndShowUniqueGift(
 				show,
 				*gift,
 				StarGiftResaleInfo(),
-				st,
+				(inMediaView
+					? DarkCreditsEntryBoxStyle()
+					: CreditsEntryBoxStyleOverrides()),
 				nullptr));
 			show->activate();
 		}
@@ -2441,12 +2450,6 @@ void ResolveAndShowUniqueGift(
 			show->showToast(u"Error: "_q + error.type());
 		}
 	}).send();
-}
-
-void ResolveAndShowUniqueGift(
-		std::shared_ptr<ChatHelpers::Show> show,
-		const QString &slug) {
-	ResolveAndShowUniqueGift(std::move(show), slug, {});
 }
 
 TimeId ParseVideoTimestamp(QStringView value) {

@@ -2132,6 +2132,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_manage_peer_request_apply_disable_channel#other" = "Also disable **Approve New Subscribers** for **{count} existing invite links** in this channel?";
 "lng_manage_peer_request_apply_skip" = "Don't Apply";
 "lng_manage_peer_request_apply_confirm" = "Apply";
+"lng_manage_peer_make_private_title" = "Make Channel Private?";
+"lng_manage_peer_make_private_text" = "Your channel's public link {link} will be removed, and this username will become available to anyone. Continue?";
+"lng_manage_peer_make_private_hide_link" = "Your channel's public link {link} will be deactivated. Continue?";
 "lng_manage_peer_no_forwards_title" = "Content protection";
 "lng_manage_peer_no_forwards" = "Restrict saving content";
 "lng_manage_peer_no_forwards_about" = "Members won't be able to copy, save or forward content from this group.";
@@ -9057,6 +9060,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_ai_compose_chat_style_about" = "Every message you send in this chat will be rewritten with these settings.";
 "lng_ai_compose_rewrite_with_ai" = "Rewrite with AI";
 "lng_ai_compose_auto_rewrite_turn_off" = "Turn Off Auto-Rewrite";
+"lng_ai_compose_send_as_written" = "Send as Written";
 "lng_ai_compose_auto_rewrite_off" = "Auto-Rewrite is OFF";
 "lng_ai_compose_auto_rewrite_off_about" = "Right-click to turn it on.";
 "lng_sr_ai_compose_info" = "About AI Editor";
@@ -9360,6 +9364,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_passcode_forgot_backed" = "Your wallet can be restored from your Telegram backup.";
 "lng_wallet_passcode_forgot_confirm" = "Remove keys";
 "lng_wallet_passcode_forgot_done" = "The wallet keys and the passcode were removed from this device.";
+"lng_wallet_passcode_forgot_kept" = "The wallet keys were removed from this device. The passcode is still set.";
 "lng_wallet_passcode_forgot_failed" = "The wallet keys could not be removed.";
 "lng_wallet_conflict_bar" = "You also have an old wallet on this device";
 "lng_wallet_conflict_existing" = "You also have {amount} in old wallet";

@@ -636,6 +636,8 @@ public:
 		int row, int column) const override;
 	QString accessibilityChildSubItemDescription(
 		int row, int column) const override;
+	QString accessibilityChildSubItemIdentifier(
+		int row, int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
 	int accessibilityChildIndexByIdentity(
@@ -698,6 +700,8 @@ private:
 	void pruneAccessibilityIdentities();
 	[[nodiscard]] auto computeActiveColumns(int row) const
 		-> const std::vector<HistoryView::MessageSubItem> &;
+	[[nodiscard]] auto accessibilitySubItemAt(int row, int column) const
+		-> std::optional<HistoryView::MessageSubItem>;
 
 	struct MouseState {
 		MouseState();
