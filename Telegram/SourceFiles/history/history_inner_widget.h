@@ -625,7 +625,6 @@ private:
 	std::shared_ptr<Ui::ChatTheme> _theme;
 
 	History *_migrated = nullptr;
-	HistoryView::ElementDelegate *_migratedElementDelegate = nullptr;
 	int _contentWidth = 0;
 	int _historyMarginTop = 0;
 	int _historyMarginBottom = 0;

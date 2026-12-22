@@ -213,8 +213,12 @@ void SoundedPreview::subscribeToUpdates(Fn<void()> callback) {
 	_repaint = std::move(callback);
 }
 
-[[nodiscard]] auto Progress(int low, int high) {
+[[nodiscard]] auto Progress(int64 low, int high) {
 	return std::clamp(float64(low) / high, 0., 1.);
+}
+
+[[nodiscard]] bool TrimPlaybackEnded(float64 progress, float64 right) {
+	return (progress >= (right - kTrimPlaybackEpsilon));
 }
 
 [[nodiscard]] auto FormatVoiceDuration(int samples) {
@@ -804,6 +808,7 @@ public:
 
 	void playPause();
 	[[nodiscard]] std::shared_ptr<Ui::DynamicImage> videoPreview();
+	[[nodiscard]] Fn<float64()> videoProgress() const;
 
 	[[nodiscard]] rpl::lifetime &lifetime();
 
@@ -827,6 +832,9 @@ private:
 	void init();
 	void initPlayButton();
 	void initPlayProgress();
+	void seekToTrimStart(float64 left);
+	[[nodiscard]] std::optional<crl::time> absoluteTrimStart(
+		float64 left) const;
 	void updateControlGeometry();
 	void placePlayButton();
 	[[nodiscard]] QRect shownControlRect() const;
@@ -901,6 +909,7 @@ private:
 	QImage _sendAnimationCache;
 	bool _useSendAnimationCache = false;
 	bool _playPauseHiddenForSendAnimation = false;
+	bool _trimPlaybackSeekInProgress = false;
 
 	rpl::lifetime _lifetime;
 
@@ -1303,7 +1312,6 @@ void ListenWrap::initPlayProgress() {
 
 	const auto animation = _lifetime.make_state<Ui::Animations::Basic>();
 	const auto dragMode = _lifetime.make_state<DragMode>(DragMode::None);
-	const auto trimPlaybackSeekInProgress = _lifetime.make_state<bool>(false);
 	const auto &voice = AudioMsgId::Type::Voice;
 	const auto stopPlayingPreviewOnTrim = [=] {
 		_trimLoopTimer.cancel();
@@ -1396,13 +1404,18 @@ void ListenWrap::initPlayProgress() {
 
 	instance()->updatedNotifier(
 	) | rpl::on_next([=](const State &state) {
-		if (*trimPlaybackSeekInProgress || _trimPreview->frozen) {
-			return;
-		}
-		if (!isInPlayer(state)) {
+		if (_trimPlaybackSeekInProgress || !isInPlayer(state)) {
 			return;
 		} else if (!_isShowAnimation && (_showProgress.current() < 1.)) {
 			return;
+		} else if (_trimPreview->frozen) {
+			if (!ShowPauseIcon(state.state)) {
+				return;
+			}
+			_trimLoopTimer.cancel();
+			_trimPreview->frozen = false;
+			_trimPreview->frame = {};
+			_videoRepaints.fire({});
 		}
 		const auto [leftBoundary, rightBoundary] = selectedTrimBoundaries();
 		const auto playbackTrimmed = canTrim()
@@ -1410,24 +1423,19 @@ void ListenWrap::initPlayProgress() {
 				|| (rightBoundary < (1. - kTrimPlaybackEpsilon)));
 		const auto length = int(state.length);
 		const auto position = std::min(state.position, int64(length));
-		auto progress = length
-			? Progress(position, length)
-			: 0.;
-		const auto ended = playbackTrimmed
-			&& (length > 0)
-			&& (Progress(position, length)
-				>= (rightBoundary - kTrimPlaybackEpsilon));
+		auto progress = length ? Progress(position, length) : 0.;
+		const auto ended = playbackTrimmed && (length > 0)
+			&& TrimPlaybackEnded(progress, rightBoundary);
 		if (playbackTrimmed && length > 0) {
 			if (ShowPauseIcon(state.state)
-				&& (progress < (leftBoundary - kTrimPlaybackEpsilon))) {
-				*trimPlaybackSeekInProgress = true;
-				instance()->startSeeking(voice);
-				instance()->finishSeeking(voice, leftBoundary);
-				*trimPlaybackSeekInProgress = false;
+				&& (progress < (leftBoundary - kTrimPlaybackEpsilon))
+				&& (!_video || instance()->roundVideoPreview(_document))
+				&& (position < absoluteTrimStart(leftBoundary).value_or(
+					crl::time(base::SafeRound(leftBoundary * length))))) {
+				seekToTrimStart(leftBoundary);
 				return;
 			}
-			if (ShowPauseIcon(state.state)
-				&& (progress >= (rightBoundary - kTrimPlaybackEpsilon))) {
+			if (ShowPauseIcon(state.state) && ended) {
 				startTrimPreviewLoop();
 				instance()->stop(voice, true);
 				_playProgress = anim::value(leftBoundary, leftBoundary);
@@ -1527,6 +1535,8 @@ void ListenWrap::initPlayProgress() {
 					instance()->finishSeeking(voice, progress);
 					*dragMode = DragMode::None;
 					updateCursor(pos);
+				} else if (_video) {
+					_videoRepaints.fire({});
 				}
 			}
 			return;
@@ -1907,7 +1917,6 @@ bool ListenWrap::applyTrimBeforeSend() {
 			_waveformFgRect = computeWaveformRect(_waveformBgFinalCenterRect);
 			updateTrimGeometry();
 			updateControlGeometry();
-			_playProgress = anim::value();
 			_parent->update();
 		}
 		return true;
@@ -2024,14 +2033,45 @@ void ListenWrap::startSendAnimation() {
 	_parent->update();
 }
 
-void ListenWrap::playPause() {
-	if (_video) {
-		_trimLoopTimer.cancel();
-		_trimPreview->frozen = false;
-		_trimPreview->frame = {};
-		_videoRepaints.fire({});
+void ListenWrap::seekToTrimStart(float64 left) {
+	using namespace ::Media::Player;
+	const auto voice = AudioMsgId::Type::Voice;
+	const auto position = absoluteTrimStart(left);
+	_trimPlaybackSeekInProgress = true;
+	instance()->startSeeking(voice);
+	instance()->finishSeeking(voice, left, position);
+	_trimPlaybackSeekInProgress = false;
+}
+
+std::optional<crl::time> ListenWrap::absoluteTrimStart(float64 left) const {
+	const auto preview = _video
+		? ::Media::Player::instance()->roundVideoPreview(_document)
+		: nullptr;
+	if (!preview) {
+		return std::nullopt;
 	}
-	::Media::Player::instance()->playPause({ _document, FullMsgId() });
+	const auto &info = preview->info();
+	if (info.audio.state.duration >= info.video.state.duration) {
+		return std::nullopt;
+	}
+	return crl::time(base::SafeRound(left * _originalDuration));
+}
+
+void ListenWrap::playPause() {
+	using namespace ::Media::Player;
+	const auto state = instance()->getState(AudioMsgId::Type::Voice);
+	const auto length = int(state.length);
+	if (isInPlayer(state) && IsPaused(state.state) && (length > 0)) {
+		const auto [left, right] = selectedTrimBoundaries();
+		if ((right < (1. - kTrimPlaybackEpsilon))
+			&& TrimPlaybackEnded(Progress(state.position, length), right)) {
+			_playProgress = anim::value(left, left);
+			_parent->update(_waveformFgRect);
+			seekToTrimStart(left);
+			return;
+		}
+	}
+	instance()->playPause({ _document, FullMsgId() });
 }
 
 QRect ListenWrap::computeWaveformRect(const QRect &centerRect) const {
@@ -2072,6 +2112,19 @@ std::shared_ptr<Ui::DynamicImage> ListenWrap::videoPreview() {
 		_document,
 		_videoRepaints.events(),
 		_trimPreview);
+}
+
+Fn<float64()> ListenWrap::videoProgress() const {
+	return crl::guard(this, [=] {
+		if (_trimPreview->frozen) {
+			return 0.;
+		}
+		const auto [left, right] = selectedTrimBoundaries();
+		return std::clamp(
+			(_playProgress.to() - left) / (right - left),
+			0.,
+			1.);
+	});
 }
 
 rpl::lifetime &ListenWrap::lifetime() {
@@ -2713,6 +2766,9 @@ void VoiceRecordBar::init() {
 	};
 
 	_lock->setClickedCallback([=] {
+		if (_fullRecord) {
+			return;
+		}
 		if (isListenState()) {
 			if (_showAnimation.animating()
 				|| _listen->resumeCut().pending()
@@ -3044,6 +3100,9 @@ void VoiceRecordBar::initLevelGeometry() {
 }
 
 void VoiceRecordBar::startRecordingAndLock(bool round) {
+	if (isRecording() || _showAnimation.animating()) {
+		return;
+	}
 	const auto was = _send->state();
 	{
 		auto sendState = was;
@@ -3069,6 +3128,7 @@ void VoiceRecordBar::startRecording(
 		return;
 	}
 	_privateReplyAtSend = std::nullopt;
+	_roundPauseRequested = false;
 	if (!_paused.current()) {
 		_deleted = std::make_shared<bool>(false);
 		_recordingPeer = currentPeer();
@@ -3154,9 +3214,7 @@ void VoiceRecordBar::startRecording(
 			) | rpl::on_next_error([=](const Update &update) {
 				recordUpdated(update.level, update.samples);
 				if (update.finished) {
-					_fullRecord = true;
-					stopRecording(StopType::Listen);
-					_lockShowing = false;
+					pauseFullRecord();
 				}
 			}, [=](Error error) {
 				stop(false);
@@ -3223,7 +3281,8 @@ void VoiceRecordBar::startRecording(
 		return (e->type() == QEvent::MouseMove
 			|| e->type() == QEvent::MouseButtonRelease)
 			&& isTypeRecord()
-			&& !_lock->isLocked();
+			&& !_lock->isLocked()
+			&& !_fullRecord;
 	}) | rpl::on_next([=](not_null<QEvent*> e) {
 		const auto type = e->type();
 		if (type == QEvent::MouseMove) {
@@ -3338,8 +3397,16 @@ void VoiceRecordBar::recordUpdated(quint16 level, int samples) {
 	const auto resumedSamples = std::max(0, samples - _resumeRawSamples);
 	const auto totalSamples = _resumePrefixSamples + resumedSamples;
 	_recordingSamples = totalSamples;
-	if (totalSamples < 0 || totalSamples >= kMaxSamples) {
-		stop(totalSamples > 0 && _inField.current());
+	if (totalSamples < 0) {
+		stop(false);
+	} else if (totalSamples >= kMaxSamples
+		&& !_fullRecord
+		&& !_showAnimation.animating()) {
+		if (_lock->isLocked()) {
+			pauseFullRecord();
+		} else {
+			stop(_inField.current());
+		}
 	}
 	Core::App().updateNonIdle();
 	update(_durationRect);
@@ -3350,19 +3417,17 @@ void VoiceRecordBar::recordUpdated(quint16 level, int samples) {
 }
 
 void VoiceRecordBar::stop(bool send) {
-	if (isHidden() && !send) {
+	if ((isHidden() && !send)
+		|| (send && (*_deleted || _roundPauseRequested))) {
 		return;
 	}
-	const auto refused = send && voiceSendRefused();
-	if (refused && !_lock->isLocked()) {
-		stop(false);
+	if (send && voiceSendRefused()) {
+		if (!_lock->isLocked() && !_fullRecord) {
+			stop(false);
+		}
 		return;
-	} else if (refused && _recordingSamples < kMaxSamples) {
-		return;
-	} else if (send && (refused || _pauseInsteadSend)) {
-		_fullRecord = true;
-		stopRecording(StopType::Listen);
-		_lockShowing = false;
+	} else if (send && _pauseInsteadSend) {
+		pauseFullRecord();
 		return;
 	}
 	const auto ttlBeforeHide = peekTTLState();
@@ -3376,6 +3441,12 @@ void VoiceRecordBar::stop(bool send) {
 		hide();
 	};
 	visibilityAnimate(false, std::move(disappearanceCallback));
+}
+
+void VoiceRecordBar::pauseFullRecord() {
+	_fullRecord = true;
+	stopRecording(StopType::Listen);
+	_lockShowing = false;
 }
 
 void VoiceRecordBar::finish() {
@@ -3521,11 +3592,19 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 		}));
 	} else if (type == StopType::Listen) {
 		if (const auto recorder = _videoRecorder.get()) {
+			if (_showAnimation.animating()) {
+				return;
+			}
+			_roundPauseRequested = true;
 			const auto weak = base::make_weak(recorder);
 			const auto guard = base::make_weak(&_resultGuard);
+			const auto deleted = _deleted;
 			recorder->pause([=](Ui::RoundVideoResult data) {
 				crl::on_main(weak, [=, data = std::move(data)]() mutable {
-					if (!guard) {
+					if (!guard
+						|| *deleted
+						|| isHidden()
+						|| _videoRecorder.get() != recorder) {
 						return;
 					} else if (data.content.isEmpty()) {
 						stop(false);
@@ -3553,7 +3632,8 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 						std::make_shared<SilentPreview>(
 							_data.content,
 							recorder->previewSize()),
-						_listen->videoPreview());
+						_listen->videoPreview(),
+						_listen->videoProgress());
 				});
 			});
 			instance()->pause(true);
@@ -4063,11 +4143,13 @@ void VoiceRecordBar::showDiscardBox(
 	auto sure = [=, deleted = _deleted, callback = std::move(callback)](
 			Fn<void()> &&close) {
 		*deleted = true;
-		if (animated == anim::type::instant) {
-			hideFast();
-			stopRecording(StopType::Cancel);
-		} else {
-			hideAnimated();
+		if (isActive() && (_deleted == deleted)) {
+			if (animated == anim::type::instant) {
+				hideFast();
+				stopRecording(StopType::Cancel);
+			} else {
+				hideAnimated();
+			}
 		}
 		close();
 		if (callback) {

@@ -3087,7 +3087,9 @@ void HistoryWidget::setupShortcuts() {
 			const auto isRound = !isVoice
 				&& request->check(Command::RecordRound, 1);
 			(isVoice || isRound) && request->handle([=] {
-				if (_voiceRecordBar) {
+				if (_voiceRecordBar
+					&& canWriteMessage()
+					&& _botStart->isHidden()) {
 					_voiceRecordBar->startRecordingAndLock(isRound);
 					return true;
 				}
@@ -4814,7 +4816,7 @@ void HistoryWidget::updateControlsVisibility() {
 			_tabbedPanel->hide();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_inlineResults) {
 			_inlineResults->hide();
@@ -5023,7 +5025,7 @@ void HistoryWidget::updateControlsVisibility() {
 			_tabbedPanel->hide();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_composeSearch) {
 			_composeSearch->hideAnimated();
@@ -6251,7 +6253,7 @@ void HistoryWidget::hideChildWidgets() {
 		_subsectionTabs->hide();
 	}
 	if (_voiceRecordBar) {
-		_voiceRecordBar->hideFast();
+		_voiceRecordBar->dismiss();
 	}
 	if (_composeSearch) {
 		_composeSearch->hideAnimated();

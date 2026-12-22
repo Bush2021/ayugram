@@ -145,6 +145,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 #include "styles/style_layers.h"
 
+#include <QtGui/QGuiApplication>
+#include <QtGui/QWindow>
+
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
@@ -2510,7 +2513,8 @@ void ComposeControls::showStarted() {
 	if (_attachBotsMenu) {
 		_attachBotsMenu->hideFast();
 	}
-	_voiceRecordBar->hideFast();
+	_voiceRecordBar->dismiss();
+	_voiceRecordBar->hideFast(); // showChildren() shows an idle lock too
 	if (_autocomplete) {
 		_autocomplete->hideFast();
 	}
@@ -2538,7 +2542,8 @@ void ComposeControls::showFinished() {
 	if (_attachBotsMenu) {
 		_attachBotsMenu->hideFast();
 	}
-	_voiceRecordBar->hideFast();
+	_voiceRecordBar->dismiss();
+	_voiceRecordBar->hideFast(); // showChildren() shows an idle lock too
 	if (_autocomplete) {
 		_autocomplete->hideFast();
 	}
@@ -5010,14 +5015,28 @@ void ComposeControls::initVoiceRecordBar() {
 		return Ui::AppInFocus();
 	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
 		using Command = Shortcuts::Command;
-		if (_history
+		const auto canRecord = _history
+			&& _wrap->isVisible()
 			&& showRecordButton()
-			&& Data::CanSendAnything(_history->peer, !_topicRootId)) {
-			const auto isVoice = request->check(Command::RecordVoice, 1);
+			&& Data::CanSendAnything(_history->peer, !_topicRootId);
+		const auto coversChat = (_currentDialogsEntryState.section
+				== Dialogs::EntryState::Section::ShortcutMessages)
+			&& _regularWindow->isLayerShown();
+		const auto handle = _wrap->window()->windowHandle();
+		const auto focused = QGuiApplication::focusWindow();
+		const auto inFront = handle
+			&& focused
+			&& ((handle == focused)
+				|| handle->isAncestorOf(focused, QWindow::ExcludeTransients));
+		if (inFront && (canRecord || coversChat)) {
+			const auto priority = coversChat ? 2 : 1;
+			const auto isVoice = request->check(
+				Command::RecordVoice,
+				priority);
 			const auto isRound = !isVoice
-				&& request->check(Command::RecordRound, 1);
+				&& request->check(Command::RecordRound, priority);
 			(isVoice || isRound) && request->handle([=] {
-				if (_voiceRecordBar) {
+				if (canRecord && _voiceRecordBar) {
 					_voiceRecordBar->startRecordingAndLock(isRound);
 					return true;
 				}
@@ -5355,6 +5374,9 @@ void ComposeControls::updateWrappingVisibility() {
 	using Type = HistoryView::Controls::WriteRestrictionType;
 	const auto hidden = _hidden.current()
 		|| (restriction.type == Type::Hidden);
+	if (restricted) {
+		_voiceRecordBar->dismiss();
+	}
 	if (_writeRestricted) {
 		_writeRestricted->setVisible(!hidden && restricted);
 	}
@@ -6946,6 +6968,10 @@ rpl::producer<> ComposeControls::likeToggled() const {
 
 bool ComposeControls::isRecording() const {
 	return _voiceRecordBar->isRecording();
+}
+
+bool ComposeControls::isRecordingActive() const {
+	return _voiceRecordBar->isActive();
 }
 
 bool ComposeControls::isRecordingPressed() const {

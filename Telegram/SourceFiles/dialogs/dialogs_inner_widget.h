@@ -88,6 +88,7 @@ class FakeRow;
 class IndexedList;
 class ListViews;
 class SearchTags;
+class Selection;
 class SearchEmpty;
 class ChatSearchIn;
 class CommunityRequestableList;
@@ -241,6 +242,15 @@ public:
 
 	~InnerWidget();
 
+	void setupSelection(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Ui::RpWidget*> header,
+		Fn<void()> modeChanged);
+	[[nodiscard]] bool selecting() const;
+	void clearChatSelection();
+	void forEachVisibleChat(Fn<void(History*)> callback) const;
+	bool toggleChatByKey(Qt::KeyboardModifiers modifiers);
+
 	void parentGeometryChanged();
 	void checkActivation();
 
@@ -379,6 +389,7 @@ private:
 
 	void clearMouseSelection(bool clearSelection = false);
 	void deselectAllRows();
+	[[nodiscard]] bool canSelectChat(History *history) const;
 	void mousePressReleased(
 		QPoint globalPosition,
 		Qt::MouseButton button,
@@ -400,6 +411,8 @@ private:
 		bool pressedTopicJump,
 		bool pressedRightButton);
 	void clearPressed();
+	[[nodiscard]] bool canDragSelect() const;
+	void updateDragSelection(QPoint globalPosition);
 	void setHashtagPressed(int pressed);
 	void setFilteredPressed(
 		int pressed,
@@ -684,6 +697,8 @@ private:
 	int _collapsedSelected = -1;
 	int _collapsedPressed = -1;
 	bool _skipTopDialog = false;
+	std::unique_ptr<Selection> _selection;
+	bool _selectionPress = false;
 	Row *_selected = nullptr;
 	Row *_pressed = nullptr;
 	MsgId _pressedTopicJumpRootId;
@@ -695,7 +710,7 @@ private:
 	bool _selectedRightButton = false;
 	bool _pressedRightButton = false;
 
-	Row *_qdragging = nullptr;
+	bool _qdragging = false;
 
 	Row *_dragging = nullptr;
 	int _draggingIndex = -1;
