@@ -107,7 +107,12 @@ parts)
 	rm -f part.zip ccache-part.tar
 	;;
 pack)
-	ccache --cleanup > /dev/null
+	# WHY: at its size limit ccache empties one directory after another, and what
+	# this build used goes with it. By age, only what no recent build used goes.
+	for age in 3d 1d 10800s; do
+		[ "$(du -sm "$CCACHE_DIR" | cut -f1)" -gt 3000 ] || break
+		ccache --evict-older-than "$age" > /dev/null
+	done
 	ccache --show-stats --verbose
 	ccache --zero-stats > /dev/null
 	rm -f "$CCACHE_DIR/ccache.conf"

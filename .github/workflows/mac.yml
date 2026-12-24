@@ -57,7 +57,8 @@ jobs:
       CCACHE_DEPEND: "true"
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
-      CCACHE_MAXSIZE: 1600M
+      # ccache.sh drops what is old when it packs the cache.
+      CCACHE_MAXSIZE: 12G
       # rcc writes file times into its output, and every checkout has new ones.
       QT_RCC_SOURCE_DATE_OVERRIDE: "1767225600"
 
