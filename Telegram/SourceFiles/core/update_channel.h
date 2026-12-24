@@ -28,10 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #define TDESKTOP_CANARY_PRIVATE_CHANNEL_ID 0
 #endif // TDESKTOP_CANARY_PRIVATE_CHANNEL_ID
 
-#ifndef AYU_BUILD_NUMBER
-#define AYU_BUILD_NUMBER 0
-#endif // AYU_BUILD_NUMBER
-
 #ifndef TDESKTOP_CANARY_METADATA_MSG_ID
 #define TDESKTOP_CANARY_METADATA_MSG_ID 0
 #endif // TDESKTOP_CANARY_METADATA_MSG_ID
@@ -47,7 +43,7 @@ inline constexpr auto BuildIsCanary
 
 // Builds sharing one AppVersion (nightly builds, -rN releases) are ordered
 // by this number, the commit time of the build.
-inline constexpr auto AyuBuildNumber = quint32(AYU_BUILD_NUMBER);
+[[nodiscard]] quint32 AyuBuildNumber();
 
 static_assert(!BuildIsCanary || CanaryBuildCounter > 0);
 static_assert(BuildIsCanary || CanaryBuildCounter == 0);
@@ -73,10 +69,10 @@ inline constexpr auto CanaryPrivateChannelId
 inline constexpr auto CanaryMetadataMessageId
 	= int(TDESKTOP_CANARY_METADATA_MSG_ID);
 
-[[nodiscard]] inline constexpr quint64 RunningUpdateVersion() {
+[[nodiscard]] inline quint64 RunningUpdateVersion() {
 	return Updates::MakeUpdateVersion(
 		quint32(AppVersion),
-		BuildIsCanary ? CanaryBuildCounter : AyuBuildNumber);
+		BuildIsCanary ? CanaryBuildCounter : AyuBuildNumber());
 }
 
 [[nodiscard]] inline QString CanaryVersionSuffix() {

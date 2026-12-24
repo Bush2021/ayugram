@@ -147,6 +147,7 @@ PRIVATE
 nice_target_link_libraries(Telegram PRIVATE tdesktop::td_mac_touchbar)
 
 set(ayugram_files
+        ayu/ayu_build_number.cpp
         ayu/ayu_worker.cpp
         ayu/ayu_worker.h
         ayu/ayu_url_handlers.cpp
@@ -358,7 +359,9 @@ init_target_folder(generate_ayugram_build_info "(gen)")
 add_dependencies(Telegram generate_ayugram_build_info)
 target_include_directories(Telegram PRIVATE ${ayugram_build_info_dir})
 if (AYU_BUILD_NUMBER)
-    target_compile_definitions(Telegram PRIVATE AYU_BUILD_NUMBER=${AYU_BUILD_NUMBER})
+    # It changes with every commit, so only this file sees it and the compiler cache keeps the rest.
+    set_source_files_properties(${src_loc}/ayu/ayu_build_number.cpp PROPERTIES
+        COMPILE_DEFINITIONS AYU_BUILD_NUMBER=${AYU_BUILD_NUMBER})
 endif()
 set(ayugram_sqlite_definitions
     SQLITE_DEFAULT_MEMSTATUS=0

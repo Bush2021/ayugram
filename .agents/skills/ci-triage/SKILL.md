@@ -39,7 +39,7 @@ gh workflow run "macOS packaged" --repo Bush2021/ayugram --ref dev
 
 Each round clears what the previous one could reach before the build stopped. When a new run fails again, run the whole loop from the top — read every failed job, fix everything they expose, commit, push — without asking for confirmation each round. Keep going until the matrix is green or a stop condition below applies.
 
-In a session CI started, end after the push instead of following the runs: a build takes about two hours, longer than an idle cloud session stays awake. `.github/workflows/ci-failure.yml` starts a new session if they fail.
+In a session CI started, end after the push instead of following the runs: a build takes 20 minutes to two hours, longer than an idle cloud session stays awake. `.github/workflows/ci-failure.yml` starts a new session if they fail.
 
 ## Stop and report instead
 

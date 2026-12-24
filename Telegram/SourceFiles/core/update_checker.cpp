@@ -2181,7 +2181,7 @@ namespace {
 				ClearAll();
 				return false;
 			}
-			if ((!BuildIsCanary && !AyuBuildNumber)
+			if ((!BuildIsCanary && !AyuBuildNumber())
 				|| canaryVersion <= RunningUpdateVersion()) {
 				LOG(("Update Error: cant install canary version %1 having version %2").arg(canaryVersion).arg(RunningUpdateVersion()));
 				ClearAll();

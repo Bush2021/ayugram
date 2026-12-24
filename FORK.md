@@ -68,8 +68,16 @@ CI builds pass `AYU_BUILD_NUMBER`, the commit time of the build. Builds without 
 - Never delete the `updates` prerelease or its packages by hand. Once the build artifacts expire, a release's package exists only there.
 - Every package is signed for the stable channel; the feed decides who receives it. A release ships the bytes of the nightly build it came from.
 - Keys: `Telegram/Resources/ayu/update/` holds this fork's root public key and signed manifest; `Telegram/Resources/update/` stays upstream's. The signing key is the `AYU_UPDATE_SIGNING_KEY` repository secret. The owner keeps the root private key offline; it is needed only to sign a new manifest.
-- Keep these edits when merging upstream: the build number in `core/update_channel.h`; the feed `counter`, the 64-bit version file, `AyuGram.app`, the channel list and the no-entry result in `ParseCommonMap`, the `-counter` package name in `FindUpdateFile` and `discardPending` in `core/update_checker.cpp`; stable `-counter` in `_other/packer.cpp`; the `AYU_BUILD_NUMBER` condition and the `PACKER_DISABLE_PRIVATE` definition on the `Packer` target in `Telegram/CMakeLists.txt`; the fixed update address in `storage/localstorage.cpp`, which ignores the `autoupdate_url_prefix` that Telegram servers send in `mtproto/mtp_instance.cpp`; `generate_update_keys` pointing at `ayu/update`; the update channel row, the Advanced link and `discardPending` when automatic updates are turned off in `settings/sections/settings_advanced.cpp`; `discarded()` refreshing the update button in `dialogs/dialogs_widget.cpp` and `intro/intro_widget.cpp`; `InitUpdateChannel` in `ayu/ayu_infra.cpp`.
+- Keep these edits when merging upstream: `AyuBuildNumber()` in `core/update_channel.h`, whose value only `ayu/ayu_build_number.cpp` is compiled with; the feed `counter`, the 64-bit version file, `AyuGram.app`, the channel list and the no-entry result in `ParseCommonMap`, the `-counter` package name in `FindUpdateFile` and `discardPending` in `core/update_checker.cpp`; stable `-counter` in `_other/packer.cpp`; the `AYU_BUILD_NUMBER` condition and the `PACKER_DISABLE_PRIVATE` definition on the `Packer` target in `Telegram/CMakeLists.txt`; the fixed update address in `storage/localstorage.cpp`, which ignores the `autoupdate_url_prefix` that Telegram servers send in `mtproto/mtp_instance.cpp`; `generate_update_keys` pointing at `ayu/update`; the update channel row, the Advanced link and `discardPending` when automatic updates are turned off in `settings/sections/settings_advanced.cpp`; `discarded()` refreshing the update button in `dialogs/dialogs_widget.cpp` and `intro/intro_widget.cpp`; `InitUpdateChannel` in `ayu/ayu_infra.cpp`.
 - Commit times on `dev` must keep increasing. A history rewrite that keeps old committer dates makes the nightly publish refuse the build.
+
+## Build time
+
+The Windows and macOS builds compile through ccache. `.github/scripts/ccache.sh` keeps its cache in a build artifact, because the libraries already fill the repository's 10 GB of Actions cache.
+
+- A build takes 20 to 30 minutes when a push changes a few `.cpp` files. A push that changes `lang.strings`, a widely included header or a precompiled header recompiles everything that includes it, and can take as long as a build without the cache.
+- Nothing that changes with every commit may reach the compiler flags of a whole target or a widely included header. Give it to one `.cpp` file, as with `ayu/ayu_build_number.cpp`.
+- The step that packs the cache prints the hit rate.
 
 ## Fork-owned (not merged from upstream)
 

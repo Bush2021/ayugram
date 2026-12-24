@@ -19,6 +19,9 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
 
     strategy:
       matrix:
@@ -29,24 +32,42 @@ jobs:
       UPLOAD_ARTIFACT: "true"
       ONLY_CACHE: ${{ inputs.only_libs && 'true' || 'false' }}
       PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+      CCACHE_DIR: ${{ github.workspace }}\ccache
+      CCACHE_DEPEND: "true"
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      CCACHE_MAXSIZE: 3G
+      # rcc writes file times into its output, and every checkout has new ones.
+      QT_RCC_SOURCE_DATE_OVERRIDE: "1767225600"
 
     defaults:
       run:
         shell: cmd
 
     steps:
-      - name: Clean up preinstalled software.
+      # The build must not find these, and renaming takes seconds where deleting takes minutes.
+      - name: Set aside preinstalled software.
         shell: pwsh
         run: |
-          $before = (Get-PSDrive C).Free / 1GB
           Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
           wsl --shutdown 2> $null
-          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
-          # The _Instances registry is how vswhere finds Visual Studio.
-          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
-          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          $aside = New-Item "C:\_aside" -ItemType Directory
+          $paths = @(
+            "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL",
+            "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*",
+            "C:\hostedtoolcache\windows\Go*", "C:\hostedtoolcache\windows\Ruby*", "C:\hostedtoolcache\windows\PyPy*", "C:\hostedtoolcache\windows\Java_*", "C:\hostedtoolcache\windows\NuGet*"
+          )
+          $number = 0
+          foreach ($item in Get-Item $paths -Force -ErrorAction SilentlyContinue) {
+            $number++
+            try {
+              [IO.Directory]::Move($item.FullName, "$aside\$number")
+            } catch {
+              Write-Host "Deleting $($item.FullName): $($_.Exception.Message)"
+              Remove-Item $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Get-PSDrive C, D | Format-Table Name, @{ n = 'Free, GB'; e = { [math]::Round($_.Free / 1GB, 1) } }
           exit 0
 
       - name: Prepare directories.
@@ -224,6 +245,16 @@ jobs:
           maximum-size: 32GB
           disk-root: "D:"
 
+      - name: Restore compiler cache.
+        id: ccache
+        if: env.ONLY_CACHE == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" install
+          bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" restore ccache-windows-${{ matrix.arch }}
+
       - name: Build number.
         id: build_number
         if: env.ONLY_CACHE == 'false'
@@ -252,9 +283,27 @@ jobs:
           -D CMAKE_POLICY_DEFAULT_CMP0218=OLD ^
           -D "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=" ^
           -D DESKTOP_APP_NO_PDB=ON ^
+          -D CMAKE_C_COMPILER_LAUNCHER=ccache ^
+          -D CMAKE_CXX_COMPILER_LAUNCHER=ccache ^
           %TDESKTOP_BUILD_DEFINE%
 
           cmake --build ..\out --config Release --parallel
+
+      # A failed build keeps what it compiled, so its fix starts from there.
+      - name: Pack compiler cache.
+        id: pack-ccache
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
+        shell: bash
+        run: bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" pack
+
+      - uses: actions/upload-artifact@v7
+        name: Upload compiler cache.
+        if: ${{ !cancelled() && steps.pack-ccache.outcome == 'success' }}
+        with:
+          name: ccache-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/ccache.tar
+          compression-level: 0
+          retention-days: 14
 
       - name: Move artifact.
         if: env.ONLY_CACHE == 'false' && ((env.UPLOAD_ARTIFACT == 'true') || (github.ref == 'refs/heads/nightly'))

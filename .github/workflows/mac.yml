@@ -19,6 +19,9 @@ jobs:
   macos:
     name: macOS
     runs-on: xcode-27
+    permissions:
+      actions: read
+      contents: read
 
     strategy:
       matrix:
@@ -28,6 +31,13 @@ jobs:
       UPLOAD_ARTIFACT: "true"
       ONLY_CACHE: ${{ inputs.only_libs && 'true' || 'false' }}
       PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+      CCACHE_DEPEND: "true"
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      CCACHE_MAXSIZE: 3G
+      # rcc writes file times into its output, and every checkout has new ones.
+      QT_RCC_SOURCE_DATE_OVERRIDE: "1767225600"
 
     steps:
       - name: Get repository name.
@@ -43,28 +53,23 @@ jobs:
         run: |
           sudo chown -R `whoami`:admin /usr/local/share
 
-          brew update
-          brew upgrade || true
-          brew install automake libtool meson nasm ninja pkg-config
-
           # Disable spotlight.
           sudo mdutil -a -i off
 
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
-          sudo sed -i '' '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/ -g//' /opt/homebrew/share/cmake/Modules/Compiler/GNU.cmake
-
       - name: Clean up preinstalled software.
         run: |
           df -h /
           SELECTED_XCODE=$(cd "$(xcode-select -p)/../.." && pwd -P)
+          unused=(~/Library/Android/sdk ~/.dotnet)
           for app in /Applications/Xcode*.app; do
             if [ ! -L "$app" ] && [ "$(cd "$app" && pwd -P)" != "$SELECTED_XCODE" ]; then
-              sudo rm -rf "$app"
+              unused+=("$app")
             fi
           done
-          rm -rf ~/Library/Android/sdk ~/.dotnet
-          df -h /
+          # The next steps don't need the space yet, so they don't wait for it.
+          sudo nohup rm -rf "${unused[@]}" > /dev/null 2>&1 &
 
       - name: Libraries cache.
         id: cache-libs
@@ -75,6 +80,15 @@ jobs:
             ThirdParty
           key: ${{ runner.OS }}-libs-${{ hashFiles(format('{0}/{1}', env.REPO_NAME, env.PREPARE_PATH)) }}
           restore-keys: ${{ runner.OS }}-libs-
+
+      - name: Tools for libraries.
+        if: steps.cache-libs.outputs.cache-hit != 'true'
+        run: |
+          brew update
+          brew upgrade || true
+          brew install automake libtool meson nasm ninja pkg-config
+
+          sudo sed -i '' '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/ -g//' /opt/homebrew/share/cmake/Modules/Compiler/GNU.cmake
 
       - name: Libraries.
         run: |
@@ -91,6 +105,35 @@ jobs:
             Libraries
             ThirdParty
           key: ${{ steps.cache-libs.outputs.cache-primary-key }}
+
+      - name: Restore compiler cache.
+        id: ccache
+        if: env.ONLY_CACHE == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash "$REPO_NAME/.github/scripts/ccache.sh" install
+          bash "$REPO_NAME/.github/scripts/ccache.sh" restore ccache-macos
+
+      # Xcode takes no compiler launcher, and a compiler set in CC changes the environment of its scripts.
+      - name: Put ccache in front of clang.
+        if: env.ONLY_CACHE == 'false'
+        run: |
+          cd "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr"
+          sudo cp -Rc bin bin-real
+          {
+            echo '#!/bin/bash'
+            env | sed -n "s/^\(CCACHE_[A-Z]*\)=\(.*\)$/export \1='\2'/p"
+            echo "ccache='$(command -v ccache)'"
+            echo "real='$PWD/bin-real/'"
+            cat "$GITHUB_WORKSPACE/$REPO_NAME/.github/scripts/ccache_clang.sh"
+          } > "$RUNNER_TEMP/clang"
+          for name in clang clang++; do
+            sudo rm "bin/$name"
+            sudo install -m 755 "$RUNNER_TEMP/clang" "bin/$name"
+          done
+          clang++ --version
 
       - name: Build number.
         id: build_number
@@ -125,6 +168,22 @@ jobs:
           # https://github.com/Bush2021/ayugram/blob/7d16d749fdaf55867754e8d8ef585d04c9382092/Telegram/CMakeLists.txt#L1996
           xcodebuild -project ../out/Telegram.xcodeproj -scheme Telegram -configuration Release build
           cmake --build ../out --config Release --target Packer
+
+      # A failed build keeps what it compiled, so its fix starts from there.
+      - name: Pack compiler cache.
+        id: pack-ccache
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
+        shell: bash
+        run: bash "$REPO_NAME/.github/scripts/ccache.sh" pack
+
+      - uses: actions/upload-artifact@v7
+        name: Upload compiler cache.
+        if: ${{ !cancelled() && steps.pack-ccache.outcome == 'success' }}
+        with:
+          name: ccache-macos
+          path: ${{ runner.temp }}/ccache.tar
+          compression-level: 0
+          retention-days: 14
 
       - name: Sign app.
         if: env.ONLY_CACHE == 'false'
