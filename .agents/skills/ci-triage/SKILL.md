@@ -1,6 +1,6 @@
 ---
 name: ci-triage
-description: Diagnose the newest failing GitHub Actions run for this repository by reading the actual failed job and matrix logs, classify the root causes, fix everything the run exposes, commit and push, and follow the CI runs the push starts. Use when asked to inspect, triage, explain, or clear a recent CI failure. All build verification happens in CI, never locally.
+description: Diagnose the newest failing GitHub Actions run for this repository by reading the actual failed job and matrix logs, classify the root causes, fix everything the run exposes, commit and push, and follow the CI runs the push starts. Use when asked to inspect, triage, explain, or clear a recent CI failure, and when CI starts a session with the links of failed runs. All build verification happens in CI, never locally.
 ---
 
 # Triage CI
@@ -11,7 +11,7 @@ Identify every defect the newest relevant failed GitHub Actions run exposes, fix
 
 ## Judgment
 
-- Identify the run precisely. If there is no failure or the intended run is ambiguous, report that instead of guessing.
+- Identify the run precisely. Links CI passed name the runs; otherwise find the newest failed one. If there is no failure or the intended run is ambiguous, report that instead of guessing.
 - Read the actual failed job or matrix log. Summaries, annotations, and job names are navigation aids, not sufficient evidence.
 - Trace backward from cascaded errors to the first actionable cause.
 - Classify the cause as upstream, fork regression, CI configuration, transient infrastructure, or unresolved.
@@ -39,11 +39,14 @@ gh workflow run "macOS packaged" --repo Bush2021/ayugram --ref dev
 
 Each round clears what the previous one could reach before the build stopped. When a new run fails again, run the whole loop from the top — read every failed job, fix everything they expose, commit, push — without asking for confirmation each round. Keep going until the matrix is green or a stop condition below applies.
 
+In a session CI started, end after the push instead of following the runs: a build takes about two hours, longer than an idle cloud session stays awake. `.github/workflows/ci-failure.yml` starts a new session if they fail.
+
 ## Stop and report instead
 
 - The evidence cannot support a root cause.
 - The fix needs a design decision, changes behavior, or touches the ayu code surface in `FORK.md`.
 - The failure is transient infrastructure, where a re-run is the whole fix.
+- The same error is still there after two fixes for it. Count them from the commits on `dev` and the logs of earlier runs. A different error is progress and starts its own count.
 
 ## Completion contract
 

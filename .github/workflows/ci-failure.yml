@@ -1,0 +1,63 @@
+name: CI failure
+
+# Starts the /ci-triage skill in a Claude Code cloud session when a push to dev
+# fails to build. The secrets hold the URL and token of the scheduled task's API
+# trigger. Without them nothing is started.
+
+on:
+  workflow_run:
+    workflows: [Windows, macOS]
+    types: [completed]
+    branches: [dev]
+
+permissions:
+  actions: read
+
+jobs:
+
+  triage:
+    name: Start triage
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      TRIAGE_URL: ${{ secrets.CI_TRIAGE_URL }}
+      TRIAGE_TOKEN: ${{ secrets.CI_TRIAGE_TOKEN }}
+
+    steps:
+      - name: Start triage
+        run: |
+          set -euo pipefail
+          if [ -z "$TRIAGE_URL" ] || [ -z "$TRIAGE_TOKEN" ]; then
+            echo "::warning::CI_TRIAGE_URL or CI_TRIAGE_TOKEN is not set, so no triage is started."
+            exit 0
+          fi
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=dev&event=push&per_page=50" \
+            --jq '[.workflow_runs[] | select(.name == "Windows" or .name == "macOS")
+              | {id, name, head_sha, status, conclusion, created_at, updated_at, html_url}]')"
+          # A newer push builds the current code and reports for itself.
+          if [ "$(jq -r 'max_by(.created_at).head_sha' <<< "$runs")" != "$SHA" ]; then
+            echo "A newer push is building."
+            exit 0
+          fi
+          # Both builds report to one session, which the last one to end starts.
+          runs="$(jq --arg sha "$SHA" 'map(select(.head_sha == $sha))' <<< "$runs")"
+          if ! jq -e --argjson id "$RUN_ID" \
+            'all(.status == "completed") and (max_by([.updated_at, .id]).id == $id)' <<< "$runs" > /dev/null; then
+            echo "The other build reports."
+            exit 0
+          fi
+          failed="$(jq -r '.[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\(.name): \(.html_url)"' <<< "$runs")"
+          if [ -z "$failed" ]; then
+            echo "Nothing failed."
+            exit 0
+          fi
+          echo "$failed"
+          jq -n --arg text "Failed runs on dev at $SHA:"$'\n'"$failed" '{text: $text}' |
+            curl -sS --fail -o /dev/null -X POST "$TRIAGE_URL" \
+              -H "Authorization: Bearer $TRIAGE_TOKEN" \
+              -H "anthropic-version: 2026-10-21" \
+              -H "Content-Type: application/json" \
+              --data-binary @-
