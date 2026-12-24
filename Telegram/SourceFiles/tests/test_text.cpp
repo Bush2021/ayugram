@@ -35,6 +35,19 @@ namespace Test {
 
 namespace {
 
+int failures = 0;
+
+void Check(bool passed, const char *text) {
+	if (!passed) {
+		++failures;
+		qWarning("FAILED: %s", text);
+	}
+}
+
+// One failed check must not hide the ones after it.
+#undef Expects
+#define Expects(...) Check(bool(__VA_ARGS__), #__VA_ARGS__)
+
 [[nodiscard]] bool HasEntityType(
 		const EntitiesInText &entities,
 		EntityType type) {
@@ -848,6 +861,8 @@ void test(not_null<Ui::RpWindow*>, not_null<Ui::RpWidget*> body) {
 			.availableWidth = width,
 		});
 	}, body->lifetime());
+
+	qWarning("test_text: %d failures", failures);
 }
 
 } // namespace Test
