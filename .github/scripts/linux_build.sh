@@ -14,6 +14,7 @@ in_image() {
 		-v "$PWD:/usr/src/tdesktop" \
 		-v "$CCACHE_DIR:/var/cache/ccache" \
 		-e CONFIG=Debug \
+		-e KEEP_GOING \
 		-e CCACHE_MAXSIZE=3G \
 		-e CCACHE_SLOPPINESS=pch_defines,time_macros \
 		"$IMAGE" env -u CCACHE_DISABLE "$@"
