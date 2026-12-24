@@ -33,7 +33,21 @@ function(generate_lang target_name lang_file src_loc)
     )
     generate_target(${target_name} lang ${gen_timestamp} "${gen_files}" ${gen_dst})
 
-    if (NOT CMAKE_GENERATOR MATCHES "Visual Studio|Xcode")
+    if (CMAKE_GENERATOR STREQUAL "Xcode")
+        # Xcode would build a precompiled header for every LANG_KEYS_SUBSET, so only the CI compiler wrapper defines it.
+        add_custom_target(${target_name}_lang_subsets
+        COMMAND
+            codegen_lang
+            --subsets-only
+            -o${gen_dst}
+            -s${src_loc}
+            ${lang_file}
+        COMMENT "Generating lang subsets (${target_name})"
+        )
+        init_target_folder(${target_name}_lang_subsets "(gen)")
+        add_dependencies(${target_name}_lang_subsets ${target_name}_lang)
+        add_dependencies(${target_name} ${target_name}_lang_subsets)
+    elseif (NOT CMAKE_GENERATOR MATCHES "Visual Studio")
         file(GLOB_RECURSE lang_sources CONFIGURE_DEPENDS
             ${src_loc}/*.cpp
             ${src_loc}/*.h

@@ -16,8 +16,29 @@ on:
 
 jobs:
 
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Plan.
+        id: plan
+        if: ${{ !inputs.only_libs }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/ci_parts.py plan ccache-windows-x64 12
+
   windows:
     name: Windows
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     permissions:
       actions: read
@@ -28,7 +49,7 @@ jobs:
         arch: [x64]
         generator: ["Ninja Multi-Config"]
 
-    env:
+    env: &env
       UPLOAD_ARTIFACT: "true"
       ONLY_CACHE: ${{ inputs.only_libs && 'true' || 'false' }}
       PREPARE_PATH: "Telegram/build/prepare/prepare.py"
@@ -36,17 +57,19 @@ jobs:
       CCACHE_DEPEND: "true"
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
-      CCACHE_MAXSIZE: 3G
+      CCACHE_MAXSIZE: 2300M
+      CCACHE_PCH_EXTSUM: "true"
       # rcc writes file times into its output, and every checkout has new ones.
       QT_RCC_SOURCE_DATE_OVERRIDE: "1767225600"
 
-    defaults:
+    defaults: &defaults
       run:
         shell: cmd
 
     steps:
       # The build must not find these, and renaming takes seconds where deleting takes minutes.
-      - name: Set aside preinstalled software.
+      - &aside
+        name: Set aside preinstalled software.
         shell: pwsh
         run: |
           Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
@@ -70,23 +93,27 @@ jobs:
           Get-PSDrive C, D | Format-Table Name, @{ n = 'Free, GB'; e = { [math]::Round($_.Free / 1GB, 1) } }
           exit 0
 
-      - name: Prepare directories.
+      - &directories
+        name: Prepare directories.
         run: |
           mkdir %GITHUB_WORKSPACE%\TBuild\Libraries
           echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
           echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries${{ matrix.arch == 'x64' && '\win64' || '' }}>>%GITHUB_ENV%
 
-      - name: Get repository name.
+      - &repository
+        name: Get repository name.
         shell: bash
         run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> $GITHUB_ENV
 
-      - name: Clone.
+      - &clone
+        name: Clone.
         uses: actions/checkout@v7
         with:
           submodules: recursive
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
 
-      - name: First set up.
+      - &setup
+        name: First set up.
         shell: bash
         run: |
           DOCPATH=$TBUILD/$REPO_NAME/docs/building-win.md
@@ -117,19 +144,22 @@ jobs:
           Remove-Item $exe -Force -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
 
-      - uses: Eden-CI/msvc-dev-cmd@master
+      - &tools
+        uses: Eden-CI/msvc-dev-cmd@master
         name: Native Tools Command Prompt.
         with:
           arch: ${{ matrix.arch }}
           sdk: ${{ env.SDK }}
           toolset: ${{ case(matrix.arch == 'arm64', '', '14.44') }}
 
-      - name: NuGet sources.
+      - &nuget
+        name: NuGet sources.
         run: |
           nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
           nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
 
-      - name: ThirdParty cache.
+      - &third-party
+        name: ThirdParty cache.
         id: cache-third-party
         uses: actions/cache/restore@v6
         with:
@@ -137,7 +167,8 @@ jobs:
           key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-third-party-${{ env.CACHE_KEY }}
           restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-third-party-
 
-      - name: Libraries cache.
+      - &libraries-cache
+        name: Libraries cache.
         id: cache-libs
         uses: actions/cache/restore@v6
         with:
@@ -150,7 +181,8 @@ jobs:
           key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-libs-${{ env.CACHE_KEY }}
           restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-libs-
 
-      - name: Qt cache.
+      - &qt
+        name: Qt cache.
         id: cache-qt
         uses: actions/cache/restore@v6
         with:
@@ -169,7 +201,8 @@ jobs:
           cd %TBUILD%
           %REPO_NAME%\Telegram\build\prepare\win.bat silent skip-debug
 
-      - name: Read configuration matrix.
+      - &configuration
+        name: Read configuration matrix.
         shell: bash
         run: |
           ARTIFACT_NAME="AyuGram"
@@ -205,7 +238,8 @@ jobs:
 
           echo "ARTIFACT_NAME=$ARTIFACT_NAME" >> $GITHUB_ENV
 
-      - name: Free up some disk space.
+      - &prune
+        name: Free up some disk space.
         shell: bash
         run: bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
 
@@ -237,7 +271,8 @@ jobs:
             ${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
           key: ${{ steps.cache-qt.outputs.cache-primary-key }}
 
-      - name: Configure pagefile.
+      - &pagefile
+        name: Configure pagefile.
         if: env.ONLY_CACHE == 'false'
         uses: al-cheb/configure-pagefile-action@v1.5
         with:
@@ -245,7 +280,8 @@ jobs:
           maximum-size: 32GB
           disk-root: "D:"
 
-      - name: Restore compiler cache.
+      - &restore
+        name: Restore compiler cache.
         id: ccache
         if: env.ONLY_CACHE == 'false'
         shell: bash
@@ -255,7 +291,8 @@ jobs:
           bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" install
           bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" restore ccache-windows-${{ matrix.arch }}
 
-      - name: Build number.
+      - &number
+        name: Build number.
         id: build_number
         if: env.ONLY_CACHE == 'false'
         shell: bash
@@ -268,7 +305,8 @@ jobs:
           echo "number=$number" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Telegram Desktop build.
+      - &configure
+        name: Configure.
         if: env.ONLY_CACHE == 'false'
         run: |
           cd %TBUILD%\%REPO_NAME%\Telegram
@@ -283,11 +321,40 @@ jobs:
           -D CMAKE_POLICY_DEFAULT_CMP0218=OLD ^
           -D "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=" ^
           -D DESKTOP_APP_NO_PDB=ON ^
+          -D CMAKE_AUTOGEN_ORIGIN_DEPENDS=OFF ^
+          -D CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY=ON ^
+          -D "TDESKTOP_CARGO=%TBUILD%\%REPO_NAME%\.github\scripts\cached_cargo.cmd" ^
           -D CMAKE_C_COMPILER_LAUNCHER=ccache ^
           -D CMAKE_CXX_COMPILER_LAUNCHER=ccache ^
           %TDESKTOP_BUILD_DEFINE%
 
-          cmake --build ..\out --config Release --parallel
+      - &pch
+        name: Precompiled headers.
+        if: env.ONLY_CACHE == 'false'
+        run: |
+          cd %TBUILD%\%REPO_NAME%
+          python .github\scripts\ci_parts.py pch
+
+      - name: Compile the first part.
+        if: needs.plan.outputs.count > 0
+        run: |
+          cd %TBUILD%\%REPO_NAME%
+          python .github\scripts\ci_parts.py build 0 ${{ needs.plan.outputs.count }}
+
+      - name: Take in the other parts.
+        if: needs.plan.outputs.count > 0
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" parts ${{ needs.plan.outputs.count }} "Windows part"
+          echo "CCACHE_REMOTE_STORAGE=file:///$(cygpath -m "$RUNNER_TEMP")/ccache-parts" >> "$GITHUB_ENV"
+
+      - name: Telegram Desktop build.
+        if: env.ONLY_CACHE == 'false'
+        run: |
+          cd %TBUILD%\%REPO_NAME%
+          cmake --build out --config Release --parallel
 
       # A failed build keeps what it compiled, so its fix starts from there.
       - name: Pack compiler cache.
@@ -360,10 +427,93 @@ jobs:
       version: ${{ steps.build_number.outputs.version }}
       packed: ${{ steps.pack.outputs.packed }}
 
+  # When a push recompiles much, these compile it together with the main job.
+  parts:
+    name: Windows part ${{ matrix.part }}
+    needs: plan
+    if: needs.plan.outputs.count > 0
+    runs-on: windows-latest
+    # The main job compiles what a lost part was to.
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64]
+        generator: ["Ninja Multi-Config"]
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env: *env
+    defaults: *defaults
+
+    steps:
+      - *aside
+
+      - *directories
+
+      - *repository
+
+      - *clone
+
+      - *setup
+
+      - *tools
+
+      - *nuget
+
+      - *third-party
+
+      - *libraries-cache
+
+      - *qt
+
+      - name: Leave building libraries to the main job.
+        if: steps.cache-third-party.outputs.cache-hit != 'true' || steps.cache-libs.outputs.cache-hit != 'true' || steps.cache-qt.outputs.cache-hit != 'true'
+        run: exit 1
+
+      - *configuration
+
+      - *prune
+
+      - *pagefile
+
+      - *restore
+
+      - *number
+
+      - *configure
+
+      - *pch
+
+      - name: Compile this part.
+        run: |
+          cd %TBUILD%\%REPO_NAME%
+          set "CCACHE_REMOTE_STORAGE=file:///%RUNNER_TEMP:\=/%/ccache-part"
+          python .github\scripts\ci_parts.py build ${{ matrix.part }} ${{ needs.plan.outputs.count }}
+
+      - name: Pack this part.
+        shell: bash
+        run: |
+          ccache --show-stats
+          cd "$RUNNER_TEMP"
+          mkdir -p ccache-part
+          tar -cf ccache-part.tar -C ccache-part .
+          ls -l ccache-part.tar
+
+      - uses: actions/upload-artifact@v7
+        name: Upload this part.
+        with:
+          name: ccache-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/ccache-part.tar
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
   publish:
     name: Publish nightly
     needs: windows
-    if: needs.windows.outputs.packed == 'true'
+    if: ${{ !cancelled() && needs.windows.outputs.packed == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read

@@ -73,9 +73,12 @@ CI builds pass `AYU_BUILD_NUMBER`, the commit time of the build. Builds without 
 
 ## Build time
 
-The Windows and macOS builds compile through ccache. `.github/scripts/ccache.sh` keeps its cache in a build artifact, because the libraries already fill the repository's 10 GB of Actions cache.
+The Windows and macOS builds compile through ccache. `.github/scripts/ccache.sh` keeps its cache in a build artifact, because together with the libraries it would outgrow the repository's 10 GB of Actions cache.
 
-- A build takes 20 to 30 minutes when a push changes a few `.cpp` files. A push that changes `lang.strings`, a widely included header or a precompiled header recompiles everything that includes it, and can take as long as a build without the cache.
+- A build takes 20 to 30 minutes when a push recompiles few files. `.github/scripts/ci_parts.py` estimates their number from the `#include` lines. From 150 files on, more machines compile a part each, and the main job takes in their objects. A lost part or a wrong estimate costs time and never changes the result.
+- A changed key in `lang.strings` recompiles only the files that use it, because the cache also keeps `lang_auto.indices` and `lang_auto.tags`, the numbers of the keys. Without them a new key renumbers the ones after it. Xcode can't give each file its own keys, so on macOS `ccache_clang.sh` does.
+- On Windows, `ci_parts.py pch` writes a checksum next to every precompiled header, because MSVC never writes the same one twice.
+- Ninja starts a target's own files before the libraries it links to are built, so a custom command has to list every file it needs in `DEPENDS`.
 - Nothing that changes with every commit may reach the compiler flags of a whole target or a widely included header. Give it to one `.cpp` file, as with `ayu/ayu_build_number.cpp`.
 - The step that packs the cache prints the hit rate.
 

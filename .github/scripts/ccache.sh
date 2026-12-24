@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Keeps the compiler cache of the Windows and macOS builds. It travels as a
-# build artifact, because the libraries already fill the repository's 10 GB of
-# Actions cache.
+# build artifact, because together with the libraries it would outgrow the
+# repository's 10 GB of Actions cache.
 #
 #   ccache.sh install          download ccache and point the later steps at it
 #   ccache.sh restore <name>   unpack the newest cache artifact with that name
+#   ccache.sh parts <n> <job>  collect what the other machines of this run compiled
 #   ccache.sh pack             drop what no longer fits, print the statistics and archive
 set -euo pipefail
 
@@ -15,6 +16,9 @@ tar=tar
 if [ "$RUNNER_OS" = Windows ]; then
 	tar="$(cygpath "$SYSTEMROOT")/System32/tar.exe"
 fi
+
+# The numbers of the language keys, without which a new key renumbers the ones after it.
+generated="$(cd "$(dirname "$0")/../.." && pwd)/out/Telegram/gen"
 
 case "${1:-}" in
 install)
@@ -65,17 +69,57 @@ restore)
 		rm -rf "$CCACHE_DIR"
 		mkdir -p "$CCACHE_DIR"
 	fi
+	if [ -d "$CCACHE_DIR/lang" ]; then
+		mkdir -p "$generated"
+		cp "$CCACHE_DIR"/lang/* "$generated/"
+	fi
 	rm -f ccache-restore.zip ccache.tar
+	;;
+parts)
+	# Each machine uploads ccache-part-<number>. One that failed is not waited for.
+	parts="$RUNNER_TEMP/ccache-parts"
+	mkdir -p "$parts"
+	run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+	left="$(seq 1 $(($2 - 1)))"
+	cd "$RUNNER_TEMP"
+	while [ -n "$left" ]; do
+		running="$(gh api "$run/jobs?per_page=100" \
+			--jq "[.jobs[] | select((.name | startswith(\"$3\")) and .status != \"completed\")] | length" || echo 1)"
+		found="$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[] | "\(.name) \(.id)"' || true)"
+		waiting=
+		for part in $left; do
+			id="$(awk -v name="ccache-part-$part" '$1 == name { print $2 }' <<< "$found" | tail -1)"
+			if [ -n "$id" ] \
+				&& gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > part.zip \
+				&& "$tar" -xf part.zip && "$tar" -xf ccache-part.tar -C "$parts"; then
+				echo "$(date +%T) Part $part is here."
+			else
+				waiting="$waiting $part"
+			fi
+		done
+		left="${waiting# }"
+		if [ -n "$left" ] && [ "$running" = 0 ]; then
+			echo "::warning::Compiling parts $left here, because their machines gave nothing."
+			break
+		fi
+		[ -z "$left" ] || sleep 10
+	done
+	rm -f part.zip ccache-part.tar
 	;;
 pack)
 	ccache --cleanup > /dev/null
 	ccache --show-stats --verbose
 	ccache --zero-stats > /dev/null
+	rm -f "$CCACHE_DIR/ccache.conf"
+	if [ -s "$generated/lang_auto.indices" ] && [ -s "$generated/lang_auto.tags" ]; then
+		mkdir -p "$CCACHE_DIR/lang"
+		cp "$generated/lang_auto.indices" "$generated/lang_auto.tags" "$CCACHE_DIR/lang/"
+	fi
 	"$tar" -cf "$RUNNER_TEMP/ccache.tar" -C "$CCACHE_DIR" .
 	ls -l "$RUNNER_TEMP/ccache.tar"
 	;;
 *)
-	echo "Usage: $0 install | restore <name> | pack" >&2
+	echo "Usage: $0 install | restore <name> | parts <n> <job> | pack" >&2
 	exit 1
 	;;
 esac
