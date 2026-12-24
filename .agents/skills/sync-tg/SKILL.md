@@ -39,6 +39,7 @@ A sync also adapts the fork to what Telegram added, beyond resolving conflicts. 
   - branding, and the privacy behavior `README.md` promises.
 - For a new server field or flag, check whether official clients use it too (Telegram-iOS `master`), to tell server features from tdesktop-only ones.
 - Read Telegram's changes to CI and library preparation: `.github/workflows/`, including the files the fork deletes (`canary.yml`, `win7-gate.yml`), `Telegram/build/prepare/prepare.py` and `Telegram/build/prune_libraries.sh`. Port what the fork's `win.yml`, `mac.yml` and `mac_packaged.yml` need: new library stages, cache keys, and the sources a cache prune must keep.
+- When `Telegram/build/docker/centos_env/` changed, pin the image Telegram built from it: put the digest of `ghcr.io/telegramdesktop/tdesktop/centos_env:latest` in `.github/scripts/linux_build.sh`.
 - Close a gap yourself when the fork's existing behavior already settles how. Ask first, with a proposed design, when it concerns ghost mode, ad blocking or privacy, or means giving up or choosing between features.
 - Commit adaptations separately from the merge.
 
@@ -52,4 +53,4 @@ The merge is locally complete only when:
 - all submodules are clean, aligned with their recorded commits, and forked pointers belong to the intended fork histories;
 - the parent worktree is clean and the checkout has returned to `dev`.
 
-While a question is open, push the merge to the branch `sync-tg/<upstream sha>` instead of `dev` and wait. Otherwise push the forked submodules, then `dev`, and report the audit with what you adapted. Pushing `dev` starts the Windows and macOS workflows. Offer a `macOS packaged` dispatch after publication, and run it only with fresh approval. Report which branches remain local or published, and which workflows ran and with what result.
+While a question is open, push the merge to the branch `sync-tg/<upstream sha>` instead of `dev` and wait. Otherwise push the forked submodules, then `dev`, and report the audit with what you adapted. Pushing `dev` starts the Windows, macOS and Linux workflows. Offer a `macOS packaged` dispatch after publication, and run it only with fresh approval. Report which branches remain local or published, and which workflows ran and with what result.

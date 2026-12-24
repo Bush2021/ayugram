@@ -1,0 +1,2 @@
+test_text: expectedTextRect.contains(*longPlaceholderBounds)
+test_text: skipOnlyText.countDimensions(Ui::Text::SimpleGeometry( skipBlockWidth * 2, 0, 0, false)).height == skipBlockHeight

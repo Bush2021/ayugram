@@ -1,0 +1,90 @@
+name: Linux
+
+# Builds the Debug app, runs the tests and takes pictures of the app. Publishes nothing.
+
+on:
+  push:
+    branches: [dev]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/../ccache
+
+    steps:
+      - name: Clean up preinstalled software.
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Clone.
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # The libraries of the other builds already fill the Actions cache, so this one travels as an artifact.
+      - name: Restore compiler cache.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ccache-linux&per_page=50" \
+            --jq "[.artifacts[] | select((.expired | not)
+              and (.workflow_run.head_repository_id == .workflow_run.repository_id)
+              and (.workflow_run.head_branch == \"dev\" or .workflow_run.head_branch == \"$GITHUB_REF_NAME\"))]
+              | max_by(.created_at) | .id // empty")"
+          if [ -z "$id" ]; then
+            echo "::notice::No compiler cache yet: everything is compiled."
+            exit 0
+          fi
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > ccache.zip
+          unzip -q ccache.zip
+          tar -xf ccache.tar -C "$CCACHE_DIR"
+          rm ccache.zip ccache.tar
+
+      - name: Build.
+        id: build
+        run: .github/scripts/linux_build.sh
+
+      # A failed build keeps what it compiled, so its fix starts from there.
+      - name: Pack compiler cache.
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: tar -cf "$RUNNER_TEMP/ccache.tar" -C "$CCACHE_DIR" .
+
+      - name: Upload compiler cache.
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ccache-linux
+          path: ${{ runner.temp }}/ccache.tar
+          compression-level: 0
+          retention-days: 14
+
+      - name: Install test tools.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool imagemagick libegl1 libgl1 libopengl0 libgtk-3-0t64
+
+      - name: Tests and pictures.
+        run: .github/scripts/linux_check.sh "$RUNNER_TEMP/check"
+
+      - name: Upload pictures.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-check
+          path: ${{ runner.temp }}/check
