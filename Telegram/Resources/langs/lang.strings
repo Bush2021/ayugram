@@ -10376,6 +10376,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_ImproveLinkPreviews" = "Improve Link Previews";
 "ayu_ShowOnlyAddedEmojisAndStickers" = "Show Only Added Emojis & Stickers";
 "ayu_ContextCopyID" = "Copy ID";
+"ayu_ContextCopyAsMarkdown" = "Copy as Markdown";
 "ayu_IDCopiedToast" = "ID copied to clipboard.";
 "ayu_ContextHideMessage" = "Hide";
 "ayu_SearchByIDResults" = "Found by ID";

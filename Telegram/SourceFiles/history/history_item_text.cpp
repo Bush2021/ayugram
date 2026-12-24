@@ -885,3 +885,11 @@ HistorySelectedTextParts HistorySelectedItemsTextParts(
 	}
 	return result;
 }
+
+TextForMimeData HistorySelectedItemHeader(
+		const HistorySelectedTextEntry &entry) {
+	return HistorySelectedItemWrappedText(
+		entry,
+		TextParts(TextForMimeData()),
+		true).composed();
+}

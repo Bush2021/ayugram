@@ -432,6 +432,16 @@ void BuildContextMenuElements(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 			&AyuSettings::setShowRepeatMessageInContextMenu),
 		.icon = { &st::ayuRepeatMenuIcon },
 	});
+	ayu.addChooseButton({
+		.id = u"ayu/showCopyAsMarkdownInContextMenu"_q,
+		.title = tr::ayu_ContextCopyAsMarkdown(),
+		.boxTitle = tr::ayu_SettingsContextMenuTitle(),
+		.initialSelection = static_cast<int>(settings->showCopyAsMarkdownInContextMenu()),
+		.options = options,
+		.setter = SetContextMenuVisibility(
+			&AyuSettings::setShowCopyAsMarkdownInContextMenu),
+		.icon = { &st::menuIconCopy },
+	});
 	if (settings->filtersEnabled()) {
 		ayu.addChooseButton({
 			.id = u"ayu/showAddFilterInContextMenu"_q,
