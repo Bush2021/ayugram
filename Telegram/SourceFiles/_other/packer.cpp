@@ -11,8 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QDateTime>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -844,8 +846,12 @@ int main(int argc, char *argv[])
 
 	lzma_stream stream = LZMA_STREAM_INIT;
 
-	int preset = 9 | LZMA_PRESET_EXTREME;
-	lzma_ret ret = lzma_easy_encoder(&stream, preset, LZMA_CHECK_CRC64);
+	lzma_mt options = {};
+	options.threads = std::max(std::thread::hardware_concurrency(), 1u);
+	options.block_size = resultSize / options.threads + 1;
+	options.preset = 9 | LZMA_PRESET_EXTREME;
+	options.check = LZMA_CHECK_CRC64;
+	lzma_ret ret = lzma_stream_encoder_mt(&stream, &options);
 	if (ret != LZMA_OK) {
 		const char *msg;
 		switch (ret) {
@@ -863,7 +869,10 @@ int main(int argc, char *argv[])
 	stream.avail_out = compressedLen;
 	stream.next_out = (uint8_t*)(compressed.data() + hSize);
 
-	lzma_ret res = lzma_code(&stream, LZMA_FINISH);
+	lzma_ret res = LZMA_OK;
+	while (res == LZMA_OK) {
+		res = lzma_code(&stream, LZMA_FINISH);
+	}
 	compressedLen -= stream.avail_out;
 	lzma_end(&stream);
 	if (res != LZMA_OK && res != LZMA_STREAM_END) {
