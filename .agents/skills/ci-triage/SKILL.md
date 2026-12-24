@@ -29,7 +29,7 @@ Identify every defect the newest relevant failed GitHub Actions run exposes, fix
 
 ## Commit and push
 
-Commit the fix on `dev` and push it. The push starts the `Windows` and `macOS` workflows, unless it changes only Markdown files, issue templates or `.agents/`. `macOS packaged` runs only on dispatch; trigger it when the fix touches what it builds:
+Commit the fix on `dev` and push it. The push starts the `Windows`, `macOS` and `Linux` workflows, unless it changes only Markdown files, issue templates or `.agents/`. `macOS packaged` runs only on dispatch; trigger it when the fix touches what it builds:
 
 ```
 gh workflow run "macOS packaged" --repo Bush2021/ayugram --ref dev

@@ -6,7 +6,7 @@ name: CI failure
 
 on:
   workflow_run:
-    workflows: [Windows, macOS]
+    workflows: [Windows, macOS, Linux]
     types: [completed]
     branches: [dev]
 
@@ -35,18 +35,18 @@ jobs:
             exit 0
           fi
           runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=dev&event=push&per_page=50" \
-            --jq '[.workflow_runs[] | select(.name == "Windows" or .name == "macOS")
+            --jq '[.workflow_runs[] | select(.name == "Windows" or .name == "macOS" or .name == "Linux")
               | {id, name, head_sha, status, conclusion, created_at, updated_at, html_url}]')"
           # A newer push builds the current code and reports for itself.
           if [ "$(jq -r 'max_by(.created_at).head_sha' <<< "$runs")" != "$SHA" ]; then
             echo "A newer push is building."
             exit 0
           fi
-          # Both builds report to one session, which the last one to end starts.
+          # All builds report to one session, which the last one to end starts.
           runs="$(jq --arg sha "$SHA" 'map(select(.head_sha == $sha))' <<< "$runs")"
           if ! jq -e --argjson id "$RUN_ID" \
             'all(.status == "completed") and (max_by([.updated_at, .id]).id == $id)' <<< "$runs" > /dev/null; then
-            echo "The other build reports."
+            echo "Another build reports."
             exit 0
           fi
           failed="$(jq -r '.[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\(.name): \(.html_url)"' <<< "$runs")"

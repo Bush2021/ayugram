@@ -9,14 +9,22 @@ IMAGE="${IMAGE:-ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:7580a4cdcc819
 CCACHE_DIR="${CCACHE_DIR:-$HOME/.cache/ayugram-ccache}"
 mkdir -p "$CCACHE_DIR"
 
+# A cloud session reaches the network through a proxy with its own certificate.
+NETWORK=()
+if [ -n "${CARGO_HTTP_CAINFO:-}" ]; then
+	NETWORK=(--network host -e HTTPS_PROXY -e NO_PROXY -e CARGO_HTTP_CAINFO=/etc/proxy-ca.crt
+		-v "$CARGO_HTTP_CAINFO:/etc/proxy-ca.crt:ro")
+fi
+
 in_image() {
-	docker run --rm -u "$(id -u):$(id -g)" \
+	docker run --rm -u "$(id -u):$(id -g)" "${NETWORK[@]}" \
 		-v "$PWD:/usr/src/tdesktop" \
 		-v "$CCACHE_DIR:/var/cache/ccache" \
 		-e CONFIG=Debug \
 		-e KEEP_GOING \
 		-e CCACHE_MAXSIZE=3G \
-		-e CCACHE_SLOPPINESS=pch_defines,time_macros \
+		-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
+		-e QT_RCC_SOURCE_DATE_OVERRIDE=1767225600 \
 		"$IMAGE" env -u CCACHE_DISABLE "$@"
 }
 
