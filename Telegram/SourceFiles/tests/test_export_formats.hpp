@@ -28,7 +28,7 @@ constexpr auto kChannelDialog = 1;
 constexpr auto kGroupPage = "chats/chat_1/messages.html";
 constexpr auto kAliceFromName = "<div class=\"from_name\">\nAlice Example\n";
 constexpr auto kUnsupportedNotice = "This message is not supported by this "
-	"version of Telegram Desktop. Please update the application.";
+	"version of AyuGram Desktop. Please update the application.";
 
 struct SliceFixture {
 	std::vector<MTPMessage> wire;

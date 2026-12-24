@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include <utility>
 #include <rpl/lifetime.h>
 
 #include "base/event_filter.h"
