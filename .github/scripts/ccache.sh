@@ -76,7 +76,7 @@ restore)
 	rm -f ccache-restore.zip ccache.tar
 	;;
 parts)
-	# Each machine uploads ccache-part-<number>. One that failed is not waited for.
+	# Each machine uploads ccache-part-<number>. One that failed or still waits in the queue is not waited for.
 	parts="$RUNNER_TEMP/ccache-parts"
 	mkdir -p "$parts"
 	run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -84,7 +84,7 @@ parts)
 	cd "$RUNNER_TEMP"
 	while [ -n "$left" ]; do
 		running="$(gh api "$run/jobs?per_page=100" \
-			--jq "[.jobs[] | select((.name | startswith(\"$3\")) and .status != \"completed\")] | length" || echo 1)"
+			--jq "[.jobs[] | select((.name | startswith(\"$3\")) and .status == \"in_progress\")] | length" || echo 1)"
 		found="$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[] | "\(.name) \(.id)"' || true)"
 		waiting=
 		for part in $left; do
