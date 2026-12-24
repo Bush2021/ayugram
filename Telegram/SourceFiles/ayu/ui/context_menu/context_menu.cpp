@@ -1145,4 +1145,19 @@ void AddCreateFilterAction(
 	}, &st::menuIconAddToFolder);
 }
 
+void AddCopyAsMarkdownAction(
+		not_null<Ui::PopupMenu*> menu,
+		Fn<QString()> markdown) {
+	const auto &settings = AyuSettings::getInstance();
+	if (!needToShowItem(settings.showCopyAsMarkdownInContextMenu())) {
+		return;
+	}
+	menu->addAction(tr::ayu_ContextCopyAsMarkdown(tr::now), [=] {
+		const auto text = markdown();
+		if (!text.isEmpty()) {
+			QGuiApplication::clipboard()->setText(text);
+		}
+	}, &st::menuIconCopy);
+}
+
 } // namespace AyuUi

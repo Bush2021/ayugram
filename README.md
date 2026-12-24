@@ -85,6 +85,17 @@ Missing messages in the range load automatically, including in topics and commen
 threads. At most 100 messages can be selected; if the range holds more, the
 selection stays as it was and a notice says so.
 
+### Copy as Markdown
+
+The menu of a message has Copy as Markdown next to Copy Text. It also appears for selected
+text and for several selected messages, which are copied with their authors and times. Bold,
+italic, links, code blocks with their language, quotes, lists, tables and formulas become
+GitHub Flavored Markdown, which GitHub, Obsidian and most editors read. Underline and a few
+other styles that Markdown lacks become HTML tags, and spoilers become `||text||`.
+Characters that Markdown would take for formatting are escaped, so the text reads the same
+after pasting. Photos and files are not included. Hide the item, or show it only with Ctrl
+or Shift held, in AyuGram's Chats settings, under Context Menu Elements.
+
 ### Messages in common groups
 
 Another user's profile shows Messages in Common Groups when you share a group with them.

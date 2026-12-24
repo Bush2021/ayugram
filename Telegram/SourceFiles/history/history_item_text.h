@@ -43,3 +43,6 @@ TextForMimeData HistoryGroupText(not_null<const Data::Group*> group);
 [[nodiscard]] HistorySelectedTextParts HistorySelectedItemsTextParts(
 	const std::vector<HistorySelectedTextEntry> &entries,
 	bool richContext);
+
+[[nodiscard]] TextForMimeData HistorySelectedItemHeader(
+	const HistorySelectedTextEntry &entry);

@@ -62,5 +62,8 @@ void AddCreateFilterAction(
 	not_null<Window::SessionController*> controller,
 	HistoryItem *item,
 	const QString &selectedText);
+void AddCopyAsMarkdownAction(
+	not_null<Ui::PopupMenu*> menu,
+	Fn<QString()> markdown);
 
 } // namespace AyuUi

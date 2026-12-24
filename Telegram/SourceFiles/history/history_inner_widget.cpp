@@ -146,6 +146,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
+#include "ayu/features/markdown_copy/markdown_copy.h"
 #include "ayu/features/message_selection/select_between.h"
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
@@ -3566,6 +3567,21 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			}),
 			&st::menuIconAdd);
 	};
+	const auto addCopySelectedAsMarkdown = [&] {
+		AyuUi::AddCopyAsMarkdownAction(_menu, [=] {
+			if (showCopyRestrictionForSelected()) {
+				return QString();
+			} else if (!hasSelectedItems()) {
+				return AyuFeatures::MarkdownCopy::FromSelectedText(
+					getSelectedText().rich,
+					getSelectedRichBlocks());
+			}
+			const auto result = AyuFeatures::MarkdownCopy::FromMessages(
+				{ begin(_selected), end(_selected) });
+			clearSelected();
+			return result;
+		});
+	};
 	const auto lnkPhoto = link
 		? reinterpret_cast<PhotoData*>(
 			link->property(kPhotoLinkMediaProperty).toULongLong())
@@ -3594,6 +3610,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						}
 					},
 					&st::menuIconCopy);
+				addCopySelectedAsMarkdown();
 			}
 			if (item && !Ui::SkipTranslate(selectedText.rich)) {
 				const auto peer = item->history()->peer;
@@ -3763,6 +3780,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						}
 					},
 					&st::menuIconCopy);
+				addCopySelectedAsMarkdown();
 			}
 			if (item && !Ui::SkipTranslate(selectedText.rich)) {
 				const auto peer = item->history()->peer;
@@ -3874,6 +3892,12 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 							tr::lng_context_copy_text(tr::now),
 							[=] { copyContextText(itemId); },
 							&st::menuIconCopy);
+						AyuUi::AddCopyAsMarkdownAction(_menu, [=] {
+							const auto item = session->data().message(itemId);
+							return (item && !showCopyRestriction(item))
+								? AyuFeatures::MarkdownCopy::FromMessage(item, true)
+								: QString();
+						});
 					}
 					if ((!item->translation() || !_history->translatedTo())
 						&& (view->hasVisibleText() || mediaHasTextForCopy)

@@ -130,6 +130,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/features/markdown_copy/markdown_copy.h"
 #include "ayu/ui/context_menu/context_menu.h"
 
 
@@ -1944,6 +1945,25 @@ void FillContextMenuItems(
 			list->copySelectedText();
 			list->clearSelected();
 		}, &st::menuIconCopy);
+		AyuUi::AddCopyAsMarkdownAction(result, [=] {
+			if (list->showCopyRestrictionForSelected()) {
+				return QString();
+			}
+			auto items = std::vector<not_null<HistoryItem*>>();
+			for (const auto &selected : list->getSelectedItems()) {
+				const auto &data = list->controller()->session().data();
+				if (const auto item = data.message(selected.msgId)) {
+					items.push_back(item);
+				}
+			}
+			const auto text = items.empty()
+				? AyuFeatures::MarkdownCopy::FromSelectedText(
+					list->getSelectedText().rich,
+					list->getSelectedRichBlocks())
+				: AyuFeatures::MarkdownCopy::FromMessages(std::move(items));
+			list->clearSelected();
+			return text;
+		});
 	}
 	if (request.overSelection
 		&& view
@@ -2030,6 +2050,12 @@ void FillContextMenuItems(
 						}
 					}
 				}, &st::menuIconCopy);
+				AyuUi::AddCopyAsMarkdownAction(result, [=] {
+					const auto item = owner->message(itemId);
+					return (item && !list->showCopyRestriction(item))
+						? AyuFeatures::MarkdownCopy::FromMessage(item, asGroup)
+						: QString();
+				});
 			}
 
 			const auto translate = !item->computeUnavailableReason().isEmpty()

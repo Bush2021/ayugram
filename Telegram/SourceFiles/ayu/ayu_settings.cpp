@@ -769,6 +769,7 @@ void AyuSettings::validate() {
 	validateEnum(_showMessageDetailsInContextMenu, defaults._showMessageDetailsInContextMenu);
 	validateEnum(_showRepeatMessageInContextMenu, defaults._showRepeatMessageInContextMenu);
 	validateEnum(_showAddFilterInContextMenu, defaults._showAddFilterInContextMenu);
+	validateEnum(_showCopyAsMarkdownInContextMenu, defaults._showCopyAsMarkdownInContextMenu);
 	validateEnum(_adsMode, defaults._adsMode, 2);
 	validateEnum(_updateChannel, defaults._updateChannel, 2);
 
@@ -1072,6 +1073,12 @@ void AyuSettings::setShowRepeatMessageInContextMenu(ContextMenuVisibility val) {
 void AyuSettings::setShowAddFilterInContextMenu(ContextMenuVisibility val) {
 	if (_showAddFilterInContextMenu.current() == val) return;
 	_showAddFilterInContextMenu = val;
+	save();
+}
+
+void AyuSettings::setShowCopyAsMarkdownInContextMenu(ContextMenuVisibility val) {
+	if (_showCopyAsMarkdownInContextMenu.current() == val) return;
+	_showCopyAsMarkdownInContextMenu = val;
 	save();
 }
 
@@ -1513,6 +1520,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showMessageDetailsInContextMenu", s._showMessageDetailsInContextMenu.current()},
 		{"showRepeatMessageInContextMenu", s._showRepeatMessageInContextMenu.current()},
 		{"showAddFilterInContextMenu", s._showAddFilterInContextMenu.current()},
+		{"showCopyAsMarkdownInContextMenu", s._showCopyAsMarkdownInContextMenu.current()},
 		{"showAttachButtonInMessageField", s._showAttachButtonInMessageField.current()},
 		{"showCommandsButtonInMessageField", s._showCommandsButtonInMessageField.current()},
 		{"showEmojiButtonInMessageField", s._showEmojiButtonInMessageField.current()},
@@ -1648,6 +1656,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showMessageDetailsInContextMenu = ValueOr(j, "showMessageDetailsInContextMenu", defaults._showMessageDetailsInContextMenu.current());
 	s._showRepeatMessageInContextMenu = ValueOr(j, "showRepeatMessageInContextMenu", defaults._showRepeatMessageInContextMenu.current());
 	s._showAddFilterInContextMenu = ValueOr(j, "showAddFilterInContextMenu", defaults._showAddFilterInContextMenu.current());
+	s._showCopyAsMarkdownInContextMenu = ValueOr(j, "showCopyAsMarkdownInContextMenu", defaults._showCopyAsMarkdownInContextMenu.current());
 	s._showAttachButtonInMessageField = ValueOr(j, "showAttachButtonInMessageField", defaults._showAttachButtonInMessageField.current());
 	s._showCommandsButtonInMessageField = ValueOr(j, "showCommandsButtonInMessageField", defaults._showCommandsButtonInMessageField.current());
 	s._showEmojiButtonInMessageField = ValueOr(j, "showEmojiButtonInMessageField", defaults._showEmojiButtonInMessageField.current());

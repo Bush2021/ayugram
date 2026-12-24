@@ -18,7 +18,7 @@ Compiling is not proof. Run the changed part, look at the picture, and say what 
 2. Get the submodules: `git submodule update --init --recursive --depth=1 --jobs 4`.
 3. Build: `KEEP_GOING=1 .github/scripts/linux_build.sh > /tmp/build.log 2>&1` in the background. Wait for it within the turn, because an idle session stops it. Don't edit the script while it runs.
 4. Install the tools once: `apt-get install -y xvfb xdotool imagemagick`.
-5. Check: `.github/scripts/linux_check.sh /tmp/check`. It runs 13 tests, starts the app, opens Settings and quits it. Then open `app-start.png`, `app-settings.png` and `test_text.png` there.
+5. Check: `.github/scripts/linux_check.sh /tmp/check`. It runs 14 tests, starts the app, opens Settings and quits it. Then open `app-start.png`, `app-settings.png` and `test_text.png` there.
 
 A new test goes into the list in `linux_check.sh`, and into `linux_build.sh` if the default target leaves it out. A listed test that wasn't built fails.
 
