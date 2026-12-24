@@ -7,7 +7,7 @@ description: Merge Telegram Desktop upstream tg/dev into local dev while preserv
 
 ## Outcome
 
-Merge current `tg/dev` into `dev` without losing Telegram changes or the AyuGram fork. Leave every submodule at an intentional commit and clearly distinguish local completion from publication. Do not build.
+Merge current `tg/dev` into `dev` without losing Telegram changes or the AyuGram fork. Leave every submodule at an intentional commit and clearly distinguish local completion from publication. Do not build here: CI compiles and checks the merge once it is pushed.
 
 Read `AGENTS.md` and `FORK.md` first. Treat `FORK.md` as the source of truth for remotes, protected fork surfaces, forked submodules, and branch roles.
 
@@ -53,4 +53,4 @@ The merge is locally complete only when:
 - all submodules are clean, aligned with their recorded commits, and forked pointers belong to the intended fork histories;
 - the parent worktree is clean and the checkout has returned to `dev`.
 
-While a question is open, push the merge to the branch `sync-tg/<upstream sha>` instead of `dev` and wait. Otherwise push the forked submodules, then `dev`, and report the audit with what you adapted. Pushing `dev` starts the Windows, macOS and Linux workflows. Offer a `macOS packaged` dispatch after publication, and run it only with fresh approval. Report which branches remain local or published, and which workflows ran and with what result.
+While a question is open, push the merge to the branch `sync-tg/<upstream sha>` instead of `dev` and wait. Otherwise push the forked submodules, then `dev`, and report the audit with what you adapted. Pushing `dev` starts the Windows, macOS and Linux workflows. Follow them until they are green, and fix what fails with the `ci-triage` skill. Offer a `macOS packaged` dispatch after publication, and run it only with fresh approval. Report which branches remain local or published, and which workflows ran and with what result.
