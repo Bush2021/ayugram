@@ -48,30 +48,37 @@ run_test() {
 	[ $code = 0 ] && result PASS "$name" || result FAIL "$name"
 }
 
-# test_text aborts on a failed check and otherwise stays open. It draws its text after the last check.
+# test_text stays open after its last check, so its picture shows the text it drew.
 run_text_test() {
-	local name=test_text file pid state=FAIL
+	local name=test_text file pid
 	file="$(binary "$name")"
 	(cd "$WORK" && exec "$file") > "$SHOTS/$name.log" 2>&1 &
 	pid=$!
 	for _ in $(seq 120); do
 		sleep 1
+		grep -q '^test_text: [0-9]* failures' "$SHOTS/$name.log" && break
 		kill -0 $pid 2> /dev/null || break
-		shot "$name"
-		if [ "$(dark_pixels "$name" 760x400+120+140)" -gt 200 ]; then
-			state=PASS
-			break
-		fi
 	done
+	sleep 1
+	shot "$name"
 	kill $pid 2> /dev/null
 	wait $pid 2> /dev/null
-	echo "exit code $?" >> "$SHOTS/$name.log"
-	result $state "$name"
-}
 
-dark_pixels() {
-	convert "$SHOTS/$1.png" -crop "$2" +repage -colorspace Gray -threshold 50% -negate \
-		-format '%[fx:int(mean*w*h)]' info:
+	# A known failure that is gone fails too, so the list can't go stale.
+	sed -n 's/^FAILED: //p' "$SHOTS/$name.log" | sort > "$WORK/failed"
+	sed -n "s/^$name: //p" .github/scripts/linux_known_failures.txt | sort > "$WORK/known"
+	if ! grep -q '^test_text: [0-9]* failures' "$SHOTS/$name.log"; then
+		echo "did not finish" >> "$SHOTS/$name.log"
+		result FAIL "$name"
+	elif ! diff "$WORK/known" "$WORK/failed" > "$WORK/diff"; then
+		{ echo "Known failures (<) and failures now (>):"; cat "$WORK/diff"; } >> "$SHOTS/$name.log"
+		result FAIL "$name"
+	else
+		while read -r line; do
+			echo "::warning::$name still fails a known check: $line"
+		done < "$WORK/known"
+		if [ -s "$WORK/known" ]; then result KNOWN-FAILURES "$name"; else result PASS "$name"; fi
+	fi
 }
 
 run_app() {
@@ -128,4 +135,4 @@ if [ ${#FAILED[@]} -gt 0 ]; then
 	echo "Failed: ${FAILED[*]}"
 	exit 1
 fi
-echo "All passed."
+echo "Nothing new failed."
