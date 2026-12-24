@@ -1,0 +1,131 @@
+#!/bin/bash
+# Runs the tests of the Linux Debug build, then starts the app without a screen and takes pictures of it.
+# Needs Xvfb, xdotool and ImageMagick. Never signs in to an account.
+set -uo pipefail
+
+cd "$(dirname "$0")/../.."
+OUT="$PWD/out"
+SHOTS="${1:-$PWD/out/check}"
+rm -rf "$SHOTS"
+mkdir -p "$SHOTS"
+
+WORK="$(mktemp -d)"
+FAILED=()
+
+export DISPLAY=":${CHECK_DISPLAY:-93}"
+Xvfb "$DISPLAY" -screen 0 1280x900x24 -nolisten tcp > "$SHOTS/xvfb.log" 2>&1 &
+XVFB=$!
+trap 'kill $XVFB 2> /dev/null; rm -rf "$WORK"' EXIT
+for _ in $(seq 50); do xdotool getdisplaygeometry > /dev/null 2>&1 && break; sleep 0.2; done
+
+binary() {
+	find "$OUT" -type f -name "$1" -path '*Debug*' -perm -u+x | head -1
+}
+
+shot() {
+	import -window root "$SHOTS/$1.png"
+}
+
+result() {
+	echo "$1 $2"
+	if [ "$1" = FAIL ]; then
+		tail -30 "$SHOTS/$2.log"
+		FAILED+=("$2")
+	fi
+}
+
+run_test() {
+	local name="$1" file code
+	file="$(binary "$name")"
+	if [ -z "$file" ]; then
+		echo "not built" > "$SHOTS/$name.log"
+		result FAIL "$name"
+		return
+	fi
+	(cd "$WORK" && timeout 300 "$file") > "$SHOTS/$name.log" 2>&1
+	code=$?
+	echo "exit code $code" >> "$SHOTS/$name.log"
+	[ $code = 0 ] && result PASS "$name" || result FAIL "$name"
+}
+
+# test_text aborts on a failed check and otherwise stays open. It draws its text after the last check.
+run_text_test() {
+	local name=test_text file pid state=FAIL
+	file="$(binary "$name")"
+	(cd "$WORK" && exec "$file") > "$SHOTS/$name.log" 2>&1 &
+	pid=$!
+	for _ in $(seq 120); do
+		sleep 1
+		kill -0 $pid 2> /dev/null || break
+		shot "$name"
+		if [ "$(dark_pixels "$name" 760x400+120+140)" -gt 200 ]; then
+			state=PASS
+			break
+		fi
+	done
+	kill $pid 2> /dev/null
+	wait $pid 2> /dev/null
+	echo "exit code $?" >> "$SHOTS/$name.log"
+	result $state "$name"
+}
+
+dark_pixels() {
+	convert "$SHOTS/$1.png" -crop "$2" +repage -colorspace Gray -threshold 50% -negate \
+		-format '%[fx:int(mean*w*h)]' info:
+}
+
+run_app() {
+	local file pid state=FAIL
+	file="$(binary AyuGram)"
+	mkdir "$WORK/app"
+	"$file" -debug -noupdate -workdir "$WORK/app" > "$SHOTS/app.log" 2>&1 &
+	pid=$!
+	for _ in $(seq 90); do
+		sleep 1
+		kill -0 $pid 2> /dev/null || break
+		xdotool search --onlyvisible --name '.*' > /dev/null 2>&1 && break
+	done
+	sleep 8
+	shot app-start
+	xdotool search --onlyvisible --name '.*' getwindowname %@ getwindowgeometry %@ >> "$SHOTS/app.log" 2>&1
+	if kill -0 $pid 2> /dev/null; then
+		"$file" -workdir "$WORK/app" -quit >> "$SHOTS/app.log" 2>&1
+		for _ in $(seq 30); do kill -0 $pid 2> /dev/null || break; sleep 1; done
+		if kill -0 $pid 2> /dev/null; then
+			echo "did not quit" >> "$SHOTS/app.log"
+			kill -9 $pid
+		else
+			wait $pid && state=PASS
+		fi
+	else
+		wait $pid
+		echo "exit code $?" >> "$SHOTS/app.log"
+	fi
+	cp "$WORK/app/log.txt" "$SHOTS/app-log.txt" 2> /dev/null
+	result $state app
+}
+
+for name in \
+	test_stories_content \
+	test_bot_menu_hold \
+	test_ayu_secret \
+	test_calls_broadcast \
+	test_export_formats \
+	test_iv_editor_table_grid \
+	test_mtproto_aes \
+	test_speech_model_rules \
+	test_update_unpack \
+	test_update_verify \
+	test_wallet_card_tint \
+	test_wallet_phrase_shares
+do
+	run_test "$name"
+done
+run_text_test
+run_app
+
+if [ ${#FAILED[@]} -gt 0 ]; then
+	echo "Failed: ${FAILED[*]}"
+	exit 1
+fi
+echo "All passed."
