@@ -20,14 +20,14 @@ in_image() {
 		"$IMAGE" env -u CCACHE_DISABLE "$@"
 }
 
-# The build number is what turns the updater on, and with it the updater's tests.
+# Any build number turns on the updater and its tests. A fixed one keeps the compiler cache valid.
 in_image Telegram/build/docker/centos_env/build.sh \
 	-D CMAKE_CONFIGURATION_TYPES=Debug \
 	-D CMAKE_C_FLAGS_DEBUG="-O0 -fpch-preprocess" \
 	-D CMAKE_CXX_FLAGS_DEBUG="-O0 -fpch-preprocess" \
 	-D TDESKTOP_API_ID=2040 \
 	-D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
-	-D AYU_BUILD_NUMBER="$(git log -1 --format=%ct)" \
+	-D AYU_BUILD_NUMBER=1 \
 	-D DESKTOP_APP_TEST_APPS=ON
 
 # These tests are left out of the default target.
