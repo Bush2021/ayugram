@@ -29,7 +29,7 @@ shot() {
 result() {
 	echo "$1 $2"
 	if [ "$1" = FAIL ]; then
-		tail -30 "$SHOTS/$2.log"
+		grep -a -A5 '^FAIL' "$SHOTS/$2.log" || tail -30 "$SHOTS/$2.log"
 		FAILED+=("$2")
 	fi
 }
@@ -82,7 +82,7 @@ run_text_test() {
 }
 
 run_app() {
-	local file pid state=FAIL
+	local file pid changed state=FAIL
 	file="$(binary AyuGram)"
 	mkdir "$WORK/app"
 	"$file" -debug -noupdate -workdir "$WORK/app" > "$SHOTS/app.log" 2>&1 &
@@ -94,7 +94,12 @@ run_app() {
 	done
 	sleep 8
 	shot app-start
-	xdotool search --onlyvisible --name '.*' getwindowname %@ getwindowgeometry %@ >> "$SHOTS/app.log" 2>&1
+	# The window opens in the middle of the screen, with Settings in its top right corner.
+	xdotool mousemove 981 177 click 1
+	sleep 3
+	shot app-settings
+	changed="$(compare -metric AE "$SHOTS/app-start.png" "$SHOTS/app-settings.png" null: 2>&1 | grep -o '^[0-9]*')"
+	echo "Settings changed $changed pixels" >> "$SHOTS/app.log"
 	if kill -0 $pid 2> /dev/null; then
 		"$file" -workdir "$WORK/app" -quit >> "$SHOTS/app.log" 2>&1
 		for _ in $(seq 30); do kill -0 $pid 2> /dev/null || break; sleep 1; done
@@ -102,7 +107,7 @@ run_app() {
 			echo "did not quit" >> "$SHOTS/app.log"
 			kill -9 $pid
 		else
-			wait $pid && state=PASS
+			wait $pid && [ "${changed:-0}" -gt 100000 ] && state=PASS
 		fi
 	else
 		wait $pid

@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: write
+  actions: read
   contents: read
 
 jobs:
@@ -24,14 +24,6 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/../ccache
 
     steps:
-      - name: Remove trial caches.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]|[.key,.ref,.size_in_bytes]|@tsv'
-          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/caches" -f key=Linux-ccache- --jq '.actions_caches[].id' |
-            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"; done
-
       - name: Clean up preinstalled software.
         run: |
           df -h /
@@ -96,12 +88,3 @@ jobs:
         with:
           name: linux-check
           path: ${{ runner.temp }}/check
-
-      - name: Upload app.
-        uses: actions/upload-artifact@v7
-        with:
-          name: linux-app
-          path: |
-            out/**/Debug/AyuGram
-            out/**/Debug/test_*
-          retention-days: 3
