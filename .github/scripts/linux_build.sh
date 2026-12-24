@@ -9,6 +9,17 @@ IMAGE="${IMAGE:-ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:7580a4cdcc819
 CCACHE_DIR="${CCACHE_DIR:-$HOME/.cache/ayugram-ccache}"
 mkdir -p "$CCACHE_DIR"
 
+# The image's old ccache drops the precompiled headers, and with them every hit.
+CCACHE=ccache-4.14.4-linux-x86_64-glibc
+CCACHE_BIN="$HOME/.cache/$CCACHE"
+if [ ! -x "$CCACHE_BIN/ccache" ]; then
+	mkdir -p "$CCACHE_BIN"
+	curl -sSfL --retry 5 -o "$CCACHE_BIN.tar.xz" \
+		"https://github.com/ccache/ccache/releases/download/v4.14.4/$CCACHE.tar.xz"
+	echo "dbc51b98cf6813a9c46b410d1859a010043a20e161f762e483079f87af6f34ba  $CCACHE_BIN.tar.xz" | sha256sum -c -
+	tar -xf "$CCACHE_BIN.tar.xz" -C "$CCACHE_BIN" --strip-components=1
+fi
+
 # A cloud session reaches the network through a proxy with its own certificate.
 NETWORK=()
 if [ -n "${CARGO_HTTP_CAINFO:-}" ]; then
@@ -20,6 +31,7 @@ in_image() {
 	docker run --rm -u "$(id -u):$(id -g)" "${NETWORK[@]}" \
 		-v "$PWD:/usr/src/tdesktop" \
 		-v "$CCACHE_DIR:/var/cache/ccache" \
+		-v "$CCACHE_BIN/ccache:/usr/bin/ccache:ro" \
 		-e CONFIG=Debug \
 		-e KEEP_GOING \
 		-e CCACHE_MAXSIZE=3G \
@@ -48,4 +60,5 @@ in_image cmake --build out --config Debug --target \
 	test_wallet_card_tint \
 	test_wallet_phrase_shares
 
-in_image ccache -s
+in_image ccache --show-stats
+in_image ccache --zero-stats

@@ -9,8 +9,8 @@ Compiling is not proof. Run the changed part, look at the picture, and say what 
 
 ## Where
 
-- **In this session** when Docker runs and there are 4 cores, 15 GB of memory and 30 GB of free disk. The first build takes about 85 minutes, a small change after it under a minute.
-- **In CI** otherwise. The `Linux` workflow runs the same two scripts on every push to `dev` that builds, and on any branch with `gh api -X POST repos/Bush2021/ayugram/actions/workflows/linux.yml/dispatches -f ref=<branch>`. The artifact `linux-check` holds its pictures and logs. It publishes nothing.
+- **In this session** when Docker runs and there are 4 cores, 15 GB of memory and 30 GB of free disk. The first build takes about 85 minutes, a small change after it under a minute. The compiler cache in `~/.cache/ayugram-ccache` makes a rebuild from an empty `out/` short too.
+- **In CI** otherwise. The `Linux` workflow runs the same two scripts on every push to `dev` that builds, and on any branch with `gh api -X POST repos/Bush2021/ayugram/actions/workflows/linux.yml/dispatches -f ref=<branch>`. The artifact `linux-check` holds its pictures and logs. A cloud session can read the job's log but usually can't download artifacts, so link the run for the user to open. It publishes nothing.
 
 ## Build and check
 
