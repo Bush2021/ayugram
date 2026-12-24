@@ -28,7 +28,7 @@ These five point at our (or AyuGram's) fork — not desktop-app directly:
 | `cmake`             | github.com/Bush2021/cmake_helpers | github.com/desktop-app/cmake_helpers |
 | `Telegram/lib_icu`  | github.com/AyuGram/lib_icu        | github.com/desktop-app/lib_icu       |
 
-SHA-conflict policy: per submodule, either keep the fork SHA (if the fork is already ahead of its desktop-app upstream) or advance the fork first by rebasing onto upstream and force-pushing. Procedure lives in `/sync-tg`.
+SHA-conflict policy: per submodule, either keep the fork SHA (if the fork is already ahead of its desktop-app upstream) or advance the fork first by rebasing onto upstream and pushing the result. Procedure lives in `/sync-tg`.
 
 All other ~23 submodules point straight at desktop-app or third-party — let them flow with upstream bumps.
 
