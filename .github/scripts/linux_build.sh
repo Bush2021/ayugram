@@ -34,11 +34,13 @@ in_image() {
 		-v "$CCACHE_BIN/ccache:/usr/bin/ccache:ro" \
 		-e CONFIG=Debug \
 		-e KEEP_GOING \
-		-e CCACHE_MAXSIZE=3G \
+		-e CCACHE_MAXSIZE=12G \
 		-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
 		-e QT_RCC_SOURCE_DATE_OVERRIDE=1767225600 \
 		"$IMAGE" env -u CCACHE_DISABLE "$@"
 }
+
+in_image ccache --zero-stats > /dev/null
 
 # Any build number turns on the updater and its tests. A fixed one keeps the compiler cache valid.
 in_image Telegram/build/docker/centos_env/build.sh \
@@ -62,4 +64,3 @@ in_image cmake --build out --config Debug --target \
 	test_wallet_phrase_shares
 
 in_image ccache --show-stats
-in_image ccache --zero-stats

@@ -9,18 +9,45 @@ Compiling is not proof. Run the changed part, look at the picture, and say what 
 
 ## Where
 
-- **In this session** when Docker runs and there are 4 cores, 15 GB of memory and 30 GB of free disk. The first build takes about 85 minutes, a small change after it under a minute. The compiler cache in `~/.cache/ayugram-ccache` makes a rebuild from an empty `out/` short too.
-- **In CI** otherwise. The `Linux` workflow runs the same two scripts on every push to `dev` that builds, and on any branch with `gh api -X POST repos/Bush2021/ayugram/actions/workflows/linux.yml/dispatches -f ref=<branch>`. The artifact `linux-check` holds its pictures and logs. A cloud session can read the job's log but usually can't download artifacts, so link the run for the user to open. It publishes nothing.
+- **In this session** by default. With CI's compiler cache the first build takes about 5 minutes instead of 85, plus about 3 to fetch the cache, the image and the submodules at the same time. A small change after it takes under a minute.
+- **In CI** when Docker, the machine or the network can't do it, or when the change recompiles many files, such as a widely included header or a Telegram merge. A run takes 10 to 14 minutes when few files recompile, and up to 85 when all do. It goes on while the session sleeps.
 
-## Build and check
+## In this session
+
+It needs Docker, 4 cores, 15 GB of memory and 30 GB of free disk. Steps 1 to 3 and the tools of step 5 don't depend on each other, so run them at the same time.
 
 1. Start Docker if it isn't running: `nohup dockerd > /tmp/dockerd.log 2>&1 &`. The image's layers come from `pkg-containers.githubusercontent.com`, which the network settings must allow.
 2. Get the submodules: `git submodule update --init --recursive --depth=1 --jobs 4`.
-3. Build: `KEEP_GOING=1 .github/scripts/linux_build.sh > /tmp/build.log 2>&1` in the background. Wait for it within the turn, because an idle session stops it. Don't edit the script while it runs.
-4. Install the tools once: `apt-get install -y xvfb xdotool imagemagick`.
-5. Check: `.github/scripts/linux_check.sh /tmp/check`. It runs 14 tests, starts the app, opens Settings and quits it. Then open `app-start.png`, `app-settings.png` and `test_text.png` there.
+3. Before the first build only, fetch CI's compiler cache, about 2 GB:
+
+   ```
+   RUNNER_OS=Linux RUNNER_TEMP=/tmp GITHUB_REPOSITORY=Bush2021/ayugram CCACHE_DIR="$HOME/.cache/ayugram-ccache" \
+     .github/scripts/ccache.sh restore ccache-linux
+   ```
+
+   It comes from `productionresultssa<number>.blob.core.windows.net`. If the network refuses a number that isn't allowed yet, ask for that host.
+4. Build: `KEEP_GOING=1 .github/scripts/linux_build.sh > /tmp/build.log 2>&1` in the background. Wait for it within the turn, because an idle session stops it. Don't edit the script while it runs.
+5. Install the tools once: `apt-get install -y xvfb xdotool imagemagick`.
+6. Check: `.github/scripts/linux_check.sh /tmp/check`. It runs 14 tests, starts the app, opens Settings and quits it. Then open `app-start.png`, `app-settings.png` and `test_text.png` there.
 
 A new test goes into the list in `linux_check.sh`, and into `linux_build.sh` if the default target leaves it out. A listed test that wasn't built fails.
+
+## In CI
+
+1. Commit, and push the commit to a temporary branch: `git push origin HEAD:refs/heads/verify/<topic>`. Only the `Linux` workflow runs there, and it publishes nothing.
+2. Start it: `gh api -X POST repos/Bush2021/ayugram/actions/workflows/linux.yml/dispatches -f ref=verify/<topic>`. Its run is the newest one in `gh api "repos/Bush2021/ayugram/actions/workflows/linux.yml/runs?branch=verify/<topic>"`.
+3. In a cloud session, schedule a check for when it should be done and end the turn.
+4. If it failed, read the log: `gh api repos/Bush2021/ayugram/actions/jobs/<job>/logs`. Fix, push to the same branch and start it again. The next run reuses what the failed one compiled.
+5. Get the pictures and test logs, and open the pictures:
+
+   ```
+   id="$(gh api repos/Bush2021/ayugram/actions/runs/<run>/artifacts --jq '.artifacts[] | select(.name == "linux-check") | .id')"
+   mkdir -p /tmp/check
+   gh api "repos/Bush2021/ayugram/actions/artifacts/$id/zip" > /tmp/check.zip && unzip -qo /tmp/check.zip -d /tmp/check
+   ```
+6. Push `dev` only when the tests passed and the pictures are right, then delete the branch: `git push origin --delete verify/<topic>`. If `dev` moved in between, rebase your commit. Run it again only when both sides touched the same code.
+
+The run opens the first screen and Settings, no more. To see another part, add a test that draws it, as described below, or build here.
 
 ## Drive the app
 
