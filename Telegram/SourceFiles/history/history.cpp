@@ -2091,7 +2091,7 @@ void History::addItemsToLists(
 void History::applyLoadedReplyKeyboard(
 		not_null<HistoryItem*> item,
 		base::flat_set<not_null<PeerData*>> *markupSenders) {
-	if (!item->author()->id) {
+	if (!item->author()->id || item->isDeleted()) {
 		return;
 	}
 	if (markupSenders) { // chats with bots
@@ -2330,6 +2330,7 @@ std::optional<int> History::countStillUnreadLocalFromMessages(
 		const auto item = owner().message(peer->id, id);
 		return item
 			&& item->isRegular()
+			&& !item->isDeleted()
 			&& !item->out();
 	});
 }

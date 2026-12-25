@@ -5587,6 +5587,7 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 		if (!item
 				|| !itemBelongsToKeyboardView(item)
 				|| item->isService()
+				|| item->isDeleted()
 				|| item->out()
 				|| !item->definesReplyKeyboard()) {
 			continue;
