@@ -114,14 +114,9 @@ void SavedSublist::applyDifferenceTooLong() {
 bool SavedSublist::removeOne(not_null<HistoryItem*> item) {
 	const auto id = item->id;
 	const auto i = ranges::lower_bound(_list, id, std::greater<>());
-	const auto missing = (i == end(_list) || *i != id);
-	// AyuGram: the counts of a loaded list never had this message.
-	const auto extra = missing && item->isDeleted();
-	if (!extra || _list.empty()) {
-		changeUnreadCountByMessage(id, -1);
-	}
-	if (missing) {
-		if (extra) {
+	changeUnreadCountByMessage(id, -1);
+	if (i == end(_list) || *i != id) {
+		if (item->isDeleted()) { // AyuGram: never was in _fullCount.
 			return true;
 		} else if (const auto known = _fullCount.current()) {
 			if (*known > 0) {
