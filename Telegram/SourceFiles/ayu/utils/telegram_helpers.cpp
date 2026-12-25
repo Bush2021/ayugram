@@ -990,6 +990,7 @@ bool SaveDeletedMessage(not_null<HistoryItem*> item) {
 	}
 	item->setDeleted();
 	AyuMessages::addDeletedMessage(item);
+	AyuMessages::listDeletedMessage(item);
 	return true;
 }
 

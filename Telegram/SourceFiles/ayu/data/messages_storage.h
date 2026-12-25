@@ -8,6 +8,12 @@
 
 #include "ayu/data/entities.h"
 
+class History;
+
+namespace Data {
+struct MessagesSlice;
+} // namespace Data
+
 namespace AyuMessages {
 
 void addEditedMessage(not_null<HistoryItem*> item);
@@ -31,5 +37,15 @@ void addDeletedMessage(not_null<HistoryItem*> item);
 void removeDeletedMessage(not_null<HistoryItem*> item);
 void removeDeletedMessage(not_null<PeerData*> peer, ID messageId);
 void clearDeletedMessages(not_null<PeerData*> peer, ID topicId);
+
+// The server omits deleted messages, so the lists it fills need them added.
+void listDeletedMessage(not_null<HistoryItem*> item);
+[[nodiscard]] int countWithDeleted(
+	not_null<History*> history,
+	int serverCount);
+void insertDeletedMessages(
+	not_null<History*> history,
+	Data::MessagesSlice &slice,
+	Fn<bool(not_null<HistoryItem*>)> filter);
 
 } // namespace AyuMessages

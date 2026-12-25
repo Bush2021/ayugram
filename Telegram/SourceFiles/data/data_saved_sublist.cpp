@@ -29,6 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QPainter>
 
+// AyuGram includes
+#include "ayu/data/messages_storage.h"
+
+
 namespace Data {
 namespace {
 
@@ -112,7 +116,9 @@ bool SavedSublist::removeOne(not_null<HistoryItem*> item) {
 	const auto i = ranges::lower_bound(_list, id, std::greater<>());
 	changeUnreadCountByMessage(id, -1);
 	if (i == end(_list) || *i != id) {
-		if (const auto known = _fullCount.current()) {
+		if (item->isDeleted()) { // AyuGram: never was in _fullCount.
+			return true;
+		} else if (const auto known = _fullCount.current()) {
 			if (*known > 0) {
 				_fullCount = (*known - 1);
 				return true;
@@ -143,6 +149,13 @@ rpl::producer<MessagesSlice> SavedSublist::source(
 			if (viewer->scheduled) {
 				viewer->scheduled = false;
 				if (buildFromData(viewer)) {
+					AyuMessages::insertDeletedMessages(
+						owningHistory(),
+						viewer->slice,
+						[=](not_null<HistoryItem*> item) {
+							return item->sublistPeerId()
+								== sublistPeer()->id;
+						});
 					appendClientSideMessages(viewer->slice);
 					consumer.put_next_copy(viewer->slice);
 				}
