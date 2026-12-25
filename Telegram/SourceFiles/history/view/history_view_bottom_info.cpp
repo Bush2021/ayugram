@@ -963,7 +963,9 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 			result.flags |= Flag::Silent;
 		}
 	}
-	if (item->isDeleted()) {
+	const auto group = item->history()->owner().groups().find(item);
+	if (item->isDeleted()
+		|| (group && ranges::any_of(group->items, &HistoryItem::isDeleted))) {
 		result.flags |= Flag::AyuDeleted;
 	}
 	if (item->isBurnt()) {

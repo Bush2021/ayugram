@@ -4447,8 +4447,16 @@ void HistoryItem::setDeleted() {
 		const auto &settings = AyuSettings::getInstance();
 		setAyuHint(settings.deletedMark());
 	} else {
-		history()->owner().requestItemViewRefresh(this);
-		history()->owner().requestItemResize(this);
+		auto &owner = history()->owner();
+		owner.requestItemViewRefresh(this);
+		owner.requestItemResize(this);
+		if (const auto group = owner.groups().find(this)) {
+			const auto leader = group->items.front();
+			if (leader != this) {
+				owner.requestItemViewRefresh(leader);
+				owner.requestItemResize(leader);
+			}
+		}
 	}
 }
 
