@@ -4049,7 +4049,9 @@ void ApiWrap::requestHistory(
 				}
 			}
 			// AyuGram: the server doesn't count deleted messages.
-			parsed.fullCount += AyuMessages::countListedDeleted(history);
+			parsed.fullCount = AyuMessages::countWithDeleted(
+				history,
+				parsed.fullCount);
 			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,

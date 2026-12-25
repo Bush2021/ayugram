@@ -492,11 +492,14 @@ bool RepliesList::applyUpdate(const MessageUpdate &update) {
 	const auto added = (update.flags & Flag::ReplyToTopAdded);
 	const auto i = ranges::lower_bound(_list, id, std::greater<>());
 	if (update.flags & Flag::Destroyed) {
-		if (!added && inThread) {
+		const auto missing = (i == end(_list) || *i != id);
+		// AyuGram: the counts of a loaded list never had this message.
+		const auto extra = missing && inThread && update.item->isDeleted();
+		if (!added && inThread && (!extra || _list.empty())) {
 			changeUnreadCountByPost(id, -1);
 		}
-		if (i == end(_list) || *i != id) {
-			return false;
+		if (missing) {
+			return extra;
 		}
 		_list.erase(i);
 		if (_skippedBefore && _skippedAfter) {

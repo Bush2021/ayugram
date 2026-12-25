@@ -206,10 +206,13 @@ void listDeletedMessage(not_null<HistoryItem*> item) {
 	}
 }
 
-int countListedDeleted(not_null<History*> history) {
-	auto result = 0;
+int countWithDeleted(not_null<History*> history, int serverCount) {
+	auto result = serverCount;
 	EnumerateListedDeleted(history, [&](not_null<HistoryItem*>) {
-		++result;
+		// The server may report INT_MAX for a partial history.
+		if (result < std::numeric_limits<int>::max()) {
+			++result;
+		}
 	});
 	return result;
 }

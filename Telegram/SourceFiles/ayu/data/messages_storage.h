@@ -40,7 +40,9 @@ void clearDeletedMessages(not_null<PeerData*> peer, ID topicId);
 
 // The server omits deleted messages, so the lists it fills need them added.
 void listDeletedMessage(not_null<HistoryItem*> item);
-[[nodiscard]] int countListedDeleted(not_null<History*> history);
+[[nodiscard]] int countWithDeleted(
+	not_null<History*> history,
+	int serverCount);
 void insertDeletedMessages(
 	not_null<History*> history,
 	Data::MessagesSlice &slice,
