@@ -35,26 +35,21 @@ jobs:
         with:
           submodules: recursive
 
+      # The package mirror sometimes takes 9 minutes, so this runs next to the build.
+      - name: Install test tools.
+        run: |
+          (
+            result=0
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+              xvfb xdotool imagemagick libegl1 libgl1 libopengl0 libgtk-3-0t64 || result=$?
+            echo $result > "$RUNNER_TEMP/tools.status"
+          ) > "$RUNNER_TEMP/tools.log" 2>&1 &
+
       # The libraries of the other builds already fill the Actions cache, so this one travels as an artifact.
       - name: Restore compiler cache.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$CCACHE_DIR"
-          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ccache-linux&per_page=50" \
-            --jq "[.artifacts[] | select((.expired | not)
-              and (.workflow_run.head_repository_id == .workflow_run.repository_id)
-              and (.workflow_run.head_branch == \"dev\" or .workflow_run.head_branch == \"$GITHUB_REF_NAME\"))]
-              | max_by(.created_at) | .id // empty")"
-          if [ -z "$id" ]; then
-            echo "::notice::No compiler cache yet: everything is compiled."
-            exit 0
-          fi
-          cd "$RUNNER_TEMP"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > ccache.zip
-          unzip -q ccache.zip
-          tar -xf ccache.tar -C "$CCACHE_DIR"
-          rm ccache.zip ccache.tar
+        run: .github/scripts/ccache.sh restore ccache-linux
 
       - name: Build.
         id: build
@@ -63,7 +58,7 @@ jobs:
       # A failed build keeps what it compiled, so its fix starts from there.
       - name: Pack compiler cache.
         if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
-        run: tar -cf "$RUNNER_TEMP/ccache.tar" -C "$CCACHE_DIR" .
+        run: PATH="$(echo ~/.cache/ccache-*/):$PATH" .github/scripts/ccache.sh pack
 
       - name: Upload compiler cache.
         if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
@@ -74,13 +69,12 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-      - name: Install test tools.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xdotool imagemagick libegl1 libgl1 libopengl0 libgtk-3-0t64
-
       - name: Tests and pictures.
-        run: .github/scripts/linux_check.sh "$RUNNER_TEMP/check"
+        run: |
+          until [ -f "$RUNNER_TEMP/tools.status" ]; do sleep 2; done
+          tail -n 3 "$RUNNER_TEMP/tools.log"
+          [ "$(cat "$RUNNER_TEMP/tools.status")" = 0 ]
+          .github/scripts/linux_check.sh "$RUNNER_TEMP/check"
 
       - name: Upload pictures.
         if: always()

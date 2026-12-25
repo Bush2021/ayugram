@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keeps the compiler cache of the Windows and macOS builds. It travels as a
+# Keeps the compiler cache of the builds. It travels as a
 # build artifact, because together with the libraries it would outgrow the
 # repository's 10 GB of Actions cache.
 #
@@ -15,6 +15,10 @@ version=4.14.4
 tar=tar
 if [ "$RUNNER_OS" = Windows ]; then
 	tar="$(cygpath "$SYSTEMROOT")/System32/tar.exe"
+fi
+unzip=("$tar" -xf)
+if [ "$RUNNER_OS" = Linux ]; then
+	unzip=(unzip -qo)
 fi
 
 # The numbers of the language keys, without which a new key renumbers the ones after it.
@@ -63,7 +67,7 @@ restore)
 	fi
 	cd "$RUNNER_TEMP"
 	if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > ccache-restore.zip \
-		|| ! "$tar" -xf ccache-restore.zip \
+		|| ! "${unzip[@]}" ccache-restore.zip \
 		|| ! "$tar" -xf ccache.tar -C "$CCACHE_DIR"; then
 		echo "::warning::The compiler cache could not be restored: everything is compiled."
 		rm -rf "$CCACHE_DIR"
@@ -91,7 +95,7 @@ parts)
 			id="$(awk -v name="ccache-part-$part" '$1 == name { print $2 }' <<< "$found" | tail -1)"
 			if [ -n "$id" ] \
 				&& gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > part.zip \
-				&& "$tar" -xf part.zip && "$tar" -xf ccache-part.tar -C "$parts"; then
+				&& "${unzip[@]}" part.zip && "$tar" -xf ccache-part.tar -C "$parts"; then
 				echo "$(date +%T) Part $part is here."
 			else
 				waiting="$waiting $part"
