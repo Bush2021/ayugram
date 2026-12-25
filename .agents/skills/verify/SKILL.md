@@ -45,7 +45,7 @@ A new test goes into the list in `linux_check.sh`, and into `linux_build.sh` if 
    mkdir -p /tmp/check
    gh api "repos/Bush2021/ayugram/actions/artifacts/$id/zip" > /tmp/check.zip && unzip -qo /tmp/check.zip -d /tmp/check
    ```
-6. Push `dev` only when the tests passed and the pictures are right, then delete the branch: `git push origin --delete verify/<topic>`. If `dev` moved in between, rebase your commit. Run it again only when both sides touched the same code.
+6. Push `dev` only when the tests passed and the pictures are right, then delete the branch: `git push origin --delete verify/<topic>`. A cloud session is refused that, so give the user the link to the branch list, `https://github.com/Bush2021/ayugram/branches`. If `dev` moved in between, rebase your commit. Run it again only when both sides touched the same code.
 
 The run opens the first screen and Settings, no more. To see another part, add a test that draws it, as described below, or build here.
 
