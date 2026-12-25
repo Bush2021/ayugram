@@ -123,6 +123,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_worker.h"
+#include "ayu/data/messages_storage.h"
 #include "ayu/secret/data_secret_chat.h"
 #include "ayu/secret/secret_chats.h"
 #include "ayu/features/forward/ayu_forward.h"
@@ -4047,6 +4048,8 @@ void ApiWrap::requestHistory(
 					callback(result);
 				}
 			}
+			// AyuGram: the server doesn't count deleted messages.
+			parsed.fullCount += AyuMessages::countListedDeleted(history);
 			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,

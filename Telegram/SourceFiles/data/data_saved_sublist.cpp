@@ -29,6 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QPainter>
 
+// AyuGram includes
+#include "ayu/data/messages_storage.h"
+
+
 namespace Data {
 namespace {
 
@@ -143,6 +147,13 @@ rpl::producer<MessagesSlice> SavedSublist::source(
 			if (viewer->scheduled) {
 				viewer->scheduled = false;
 				if (buildFromData(viewer)) {
+					AyuMessages::insertDeletedMessages(
+						owningHistory(),
+						viewer->slice,
+						[=](not_null<HistoryItem*> item) {
+							return item->sublistPeerId()
+								== sublistPeer()->id;
+						});
 					appendClientSideMessages(viewer->slice);
 					consumer.put_next_copy(viewer->slice);
 				}

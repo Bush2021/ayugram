@@ -11,6 +11,8 @@
 #include "ayu/utils/telegram_helpers.h"
 #include "base/unixtime.h"
 #include "data/data_forum_topic.h"
+#include "data/data_history_messages.h"
+#include "data/data_messages.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -29,6 +31,21 @@ template <typename DerivedMessage>
 		based.push_back(static_cast<AyuMessageBase>(msg));
 	}
 	return based;
+}
+
+template <typename Callback>
+void EnumerateListedDeleted(not_null<History*> history, Callback callback) {
+	const auto messages = history->maybeMessages();
+	if (!messages) {
+		return;
+	}
+	[[maybe_unused]] const auto found = messages->anyOf([&](MsgId id) {
+		const auto item = history->owner().message(history->peer, id);
+		if (item && item->isDeleted()) {
+			callback(not_null(item));
+		}
+		return false;
+	});
 }
 
 [[nodiscard]] ID SessionUserId(not_null<Main::Session*> session) {
@@ -179,6 +196,46 @@ void removeDeletedMessage(not_null<PeerData*> peer, ID messageId) {
 void clearDeletedMessages(not_null<PeerData*> peer, ID topicId) {
 	const auto userId = SessionUserId(&peer->session());
 	AyuDatabase::clearDeletedMessages(userId, getDialogIdFromPeer(peer), topicId);
+}
+
+void listDeletedMessage(not_null<HistoryItem*> item) {
+	if (item->isRegular()) {
+		item->history()->messages().addExisting(
+			item->id,
+			{ item->id, item->id });
+	}
+}
+
+int countListedDeleted(not_null<History*> history) {
+	auto result = 0;
+	EnumerateListedDeleted(history, [&](not_null<HistoryItem*>) {
+		++result;
+	});
+	return result;
+}
+
+void insertDeletedMessages(
+		not_null<History*> history,
+		Data::MessagesSlice &slice,
+		Fn<bool(not_null<HistoryItem*>)> filter) {
+	auto &ids = slice.ids;
+	EnumerateListedDeleted(history, [&](not_null<HistoryItem*> item) {
+		const auto fullId = item->fullId();
+		if (!filter(item) || ranges::contains(ids, fullId)) {
+			return;
+		}
+		auto to = ids.size();
+		while (to
+			&& IsServerMsgId(ids[to - 1].msg)
+			&& ids[to - 1].msg > item->id) {
+			--to;
+		}
+		if ((!to && slice.skippedBefore != 0)
+			|| (to == ids.size() && slice.skippedAfter != 0)) {
+			return;
+		}
+		ids.insert(begin(ids) + to, fullId);
+	});
 }
 
 } // namespace AyuMessages

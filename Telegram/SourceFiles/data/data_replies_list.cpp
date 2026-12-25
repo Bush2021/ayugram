@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/data/messages_storage.h"
 
 
 namespace Data {
@@ -191,6 +192,13 @@ rpl::producer<MessagesSlice> RepliesList::source(
 			if (viewer->scheduled) {
 				viewer->scheduled = false;
 				if (buildFromData(viewer)) {
+					AyuMessages::insertDeletedMessages(
+						_history,
+						viewer->slice,
+						[=](not_null<HistoryItem*> item) {
+							return (item->id != _rootId)
+								&& item->inThread(_rootId);
+						});
 					appendClientSideMessages(viewer->slice);
 					consumer.put_next_copy(viewer->slice);
 				}
