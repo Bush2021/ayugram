@@ -312,6 +312,8 @@ jobs:
         run: |
           cd %TBUILD%\%REPO_NAME%\Telegram
 
+          rem Without it the objects take 16 GB, and the linker swaps for minutes.
+          set CXXFLAGS=/Zc:inline
           call configure.bat ^
           %TDESKTOP_BUILD_GENERATOR% ^
           %TDESKTOP_BUILD_ARCH% ^
