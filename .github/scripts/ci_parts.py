@@ -3,7 +3,7 @@
 
 ci_parts.py plan <cache artifact> <parts>   decide whether this push needs them
 ci_parts.py pch                             build the precompiled headers (Windows)
-ci_parts.py build <part> <parts>            compile one part of the objects (Windows)
+ci_parts.py build <part> <parts>            compile one part of the objects
 
 Every part fills a ccache of its own. The main job compiles part 0, takes in
 the others and then runs the whole build, so a wrong plan or a lost part costs
@@ -77,8 +77,10 @@ def affected(changed, commit):
                         includers[candidate].add(path)
                         break
     units = {path for path in files if not path.endswith(".h")}
-    # The workflow holds the compiler flags and the settings of ccache.
-    if re.sub("@.*", "", os.environ["GITHUB_WORKFLOW_REF"]).split("/", 2)[2] in changed:
+    # The workflow holds the compiler flags and the settings of ccache. For macOS, .github/cross/ does too.
+    workflow = re.sub("@.*", "", os.environ["GITHUB_WORKFLOW_REF"]).split("/", 2)[2]
+    if workflow in changed or (
+            workflow.endswith("/mac.yml") and any(path.startswith(".github/cross/") for path in changed)):
         return len(units)
     queue = []
     for path in changed:
@@ -125,16 +127,40 @@ def ninja(*arguments):
 
 
 def objects():
-    paths = set(output(*ninja("-t", "inputs", "all")).splitlines())
-    paths = sorted(path for path in paths if path.endswith(".obj"))
+    target = "all" if os.name == "nt" else "Telegram"
+    paths = set(output(*ninja("-t", "inputs", target)).splitlines())
+    paths = sorted(path for path in paths if path.endswith((".obj", ".o")))
     headers = [path for path in paths if "cmake_pch." in path]
     return headers, [path for path in paths if path not in set(headers)]
 
 
+def only_objects():
+    """The rules of a Ninja build, changed so that a part compiles its own objects and little else.
+
+    CMake lets each object wait for the libraries and programs of its target. Only what they generate matters.
+    """
+    source = Path("CMakeFiles/impl-Release.ninja").read_text()
+    collected = "|".join(re.findall(r"^# Object build statements for OBJECT_LIBRARY target (\S+)$", source, re.M))
+    finished = re.compile(
+        rf" (?:\S+\.a|Release/\w+|\S+_bundle\$:Release|(?:\S+/)?(?:{collected})\$:Release)(?= |$)")
+
+    def shortened(line):
+        if not line.startswith("build ") or "_LINKER__" in line:
+            return line
+        # What a command reads itself stays: the hash of the widget helper is compiled into the app.
+        kept, order, waited = line.partition(" || ") if ": CUSTOM_COMMAND" in line else ("", "", line)
+        return kept + order + finished.sub("", waited)
+
+    Path("CMakeFiles/ci_part.ninja").write_text("\n".join(map(shortened, source.split("\n"))))
+    return Path("build-Release.ninja").read_text().replace(
+        "include CMakeFiles/impl-Release.ninja", "include CMakeFiles/ci_part.ninja")
+
+
 def build(name, targets):
+    rules = "include build-Release.ninja\n" if os.name == "nt" else only_objects()
     escaped = (re.sub(r"([$ :])", r"$\1", path) for path in targets)
     Path(f"{name}.ninja").write_text(
-        f"include build-Release.ninja\nbuild {name}: phony {' '.join(escaped)}\n")
+        f"{rules}\nbuild {name}: phony {' '.join(escaped)}\n")
     subprocess.run(["ninja", "-f", f"{name}.ninja", name], check=True)
 
 
