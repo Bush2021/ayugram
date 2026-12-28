@@ -1,0 +1,11 @@
+#!/bin/bash
+# The two questions the build asks Xcode.
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--show-sdk-path) echo "$CROSS_SDK"; exit ;;
+	--find) command -v "$2"; exit ;;
+	--sdk) shift ;;
+	esac
+	shift
+done
+exit 1

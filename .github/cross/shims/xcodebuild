@@ -1,0 +1,3 @@
+#!/bin/bash
+# cached_cargo.py keeps the Rust library apart by the version of the compiler.
+exec "$CROSS_LLVM/clang" --version

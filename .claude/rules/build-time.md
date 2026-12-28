@@ -1,6 +1,6 @@
 ---
 paths:
-  - ".github/scripts/{ccache.sh,ccache_clang.sh,ci_parts.py,cached_cargo.*,linux_build.sh}"
+  - ".github/scripts/{ccache.sh,ci_parts.py,cached_cargo.*,linux_build.sh}"
   - ".github/workflows/{win,mac,linux}.yml"
   - "Telegram/CMakeLists.txt"
   - "Telegram/cmake/**"
@@ -12,8 +12,8 @@ paths:
 
 All builds compile through ccache. `.github/scripts/ccache.sh` keeps its cache in a build artifact, because together with the libraries it would outgrow the repository's 10 GB of Actions cache.
 
-- A build takes 20 to 30 minutes when a push recompiles few files. `.github/scripts/ci_parts.py` estimates their number from the `#include` lines. From 150 files on, more machines compile a part each, and the main job takes in their objects. A lost part or a wrong estimate costs time and never changes the result.
-- A changed key in `lang.strings` recompiles only the files that use it, because the cache also keeps `lang_auto.indices` and `lang_auto.tags`, the numbers of the keys. Without them a new key renumbers the ones after it. Xcode can't give each file its own keys, so on macOS `ccache_clang.sh` does.
+- When a push recompiles few files, Windows takes 20 to 30 minutes, Linux 10 to 14 and macOS about 5. `.github/scripts/ci_parts.py` estimates their number from the `#include` lines. From 150 files on, more machines compile a part each, and the main job takes in their objects. A lost part or a wrong estimate costs time and never changes the result.
+- A changed key in `lang.strings` recompiles only the files that use it, because the cache also keeps `lang_auto.indices` and `lang_auto.tags`, the numbers of the keys. Without them a new key renumbers the ones after it.
 - On Windows, `ci_parts.py pch` writes a checksum next to every precompiled header, because MSVC never writes the same one twice.
 - On Windows, `/Zc:inline` leaves unreferenced inline functions out of the objects. The linker drops them anyway, but with them it needs 26 GB on a 16 GB machine and takes six minutes instead of one.
 - Ninja starts a target's own files before the libraries it links to are built, so a custom command has to list every file it needs in `DEPENDS`.

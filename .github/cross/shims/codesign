@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""The parts of Apple's codesign that the build uses, for a thin Mach-O file.
+
+It signs ad-hoc through rcodesign. It shows what the file says about its
+signature. --verify hashes the pages again and compares them.
+"""
+
+import hashlib
+import os
+import struct
+import subprocess
+import sys
+
+CODE_DIRECTORY = 0xFADE0C02
+ENTITLEMENTS = 0xFADE7171
+CMS = 0xFADE0B01
+FLAGS = {0x2: "adhoc", 0x10000: "runtime", 0x20000: "linker-signed"}
+
+
+def blobs(data):
+    magic, _, _, _, commands = struct.unpack_from("<5I", data)
+    if magic != 0xFEEDFACF:
+        sys.exit("not a thin 64-bit Mach-O file")
+    position = 32
+    for _ in range(commands):
+        command, size = struct.unpack_from("<2I", data, position)
+        if command == 0x1D:
+            start, length = struct.unpack_from("<2I", data, position + 8)
+            signature = data[start:start + length]
+            break
+        position += size
+    else:
+        sys.exit("code object is not signed at all")
+    count = struct.unpack_from(">I", signature, 8)[0]
+    found = []
+    for index in range(count):
+        offset = struct.unpack_from(">2I", signature, 12 + 8 * index)[1]
+        kind, length = struct.unpack_from(">2I", signature, offset)
+        found.append((kind, signature[offset:offset + length]))
+    return found
+
+
+def directory(data):
+    # The last one has the strongest hash, and its hash is the CDHash.
+    return [blob for kind, blob in blobs(data) if kind == CODE_DIRECTORY][-1]
+
+
+def display(path, data, arguments):
+    if "--entitlements" in arguments:
+        for kind, blob in blobs(data):
+            if kind == ENTITLEMENTS:
+                sys.stdout.write(blob[8:].decode())
+        return
+    code = directory(data)
+    flags, _, identifier = struct.unpack_from(">3I", code, 12)
+    names = ",".join(name for bit, name in FLAGS.items() if flags & bit) or "none"
+    signed = any(kind == CMS and len(blob) > 8 for kind, blob in blobs(data))
+    print(f"Executable={path}", file=sys.stderr)
+    print("Identifier=" + code[identifier:code.index(0, identifier)].decode(), file=sys.stderr)
+    print("Format=Mach-O thin (arm64)", file=sys.stderr)
+    print(f"CodeDirectory v={struct.unpack_from('>I', code, 8)[0]:x} size={len(code)} flags=0x{flags:x}({names})", file=sys.stderr)
+    print("CDHash=" + hashlib.sha256(code).hexdigest()[:40], file=sys.stderr)
+    if not signed:
+        print("Signature=adhoc", file=sys.stderr)
+
+
+def verify(path, data):
+    code = directory(data)
+    hashes, _, _, slots, limit = struct.unpack_from(">5I", code, 16)
+    size, kind, _, page = struct.unpack_from(">4B", code, 36)
+    if (size, kind) != (32, 2):
+        sys.exit(f"{path}: unexpected hash type {kind}")
+    page = 1 << page
+    for slot in range(slots):
+        expected = code[hashes + size * slot:hashes + size * (slot + 1)]
+        if hashlib.sha256(data[slot * page:min(limit, (slot + 1) * page)]).digest() != expected:
+            sys.exit(f"{path}: invalid signature (page {slot} was changed)")
+
+
+def sign(path, arguments):
+    def value(name):
+        return arguments[arguments.index(name) + 1] if name in arguments else None
+
+    if value("--sign") != "-":
+        sys.exit("only ad-hoc signing is supported here")
+    command = [os.environ["CROSS_TOOLS"] + "/bin/rcodesign", "sign"]
+    if value("--options"):
+        command += ["--code-signature-flags", value("--options")]
+    if value("--identifier"):
+        command += ["--binary-identifier", value("--identifier")]
+    if value("--entitlements"):
+        command += ["--entitlements-xml-path", value("--entitlements")]
+    subprocess.run([*command, path], check=True)
+
+
+def main():
+    *arguments, path = sys.argv[1:]
+    if "--sign" in arguments:
+        sign(path, arguments)
+        return
+    with open(path, "rb") as file:
+        data = file.read()
+    if "--verify" in arguments:
+        verify(path, data)
+    else:
+        display(path, data, arguments)
+
+
+main()

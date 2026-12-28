@@ -3,7 +3,7 @@
 # build artifact, because together with the libraries it would outgrow the
 # repository's 10 GB of Actions cache.
 #
-#   ccache.sh install          download ccache and point the later steps at it
+#   ccache.sh install          download ccache and point the later steps at it (Windows)
 #   ccache.sh restore <name>   unpack the newest cache artifact with that name
 #   ccache.sh parts <n> <job>  collect what the other machines of this run compiled
 #   ccache.sh pack             drop what no longer fits, print the statistics and archive
@@ -51,31 +51,15 @@ pieces() {
 
 case "${1:-}" in
 install)
-	case "$RUNNER_OS" in
-	Windows)
-		archive="ccache-$version-windows-x86_64.zip"
-		sum=e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
-		;;
-	macOS)
-		archive="ccache-$version-darwin.tar.gz"
-		sum=de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72
-		;;
-	esac
+	archive="ccache-$version-windows-x86_64.zip"
 	cd "$RUNNER_TEMP"
 	curl -sSfL --retry 5 -o "$archive" \
 		"https://github.com/ccache/ccache/releases/download/v$version/$archive"
-	if command -v sha256sum > /dev/null; then
-		echo "$sum  $archive" | sha256sum -c -
-	else
-		echo "$sum  $archive" | shasum -a 256 -c -
-	fi
+	echo "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e  $archive" | sha256sum -c -
 	rm -rf ccache-bin
 	mkdir ccache-bin
 	"$tar" -xf "$archive" -C ccache-bin
-	bin="$(dirname "$(find "$PWD/ccache-bin" -type f \( -name ccache -o -name ccache.exe \) | head -1)")"
-	if [ "$RUNNER_OS" = Windows ]; then
-		bin="$(cygpath -w "$bin")"
-	fi
+	bin="$(cygpath -w "$(dirname "$(find "$PWD/ccache-bin" -type f -name ccache.exe | head -1)")")"
 	echo "$bin" >> "$GITHUB_PATH"
 	"$bin/ccache" --version | head -1
 	;;
@@ -139,7 +123,7 @@ pack)
 	# WHY: at its size limit ccache empties one directory after another, and what
 	# this build used goes with it. By age, only what no recent build used goes.
 	for age in 3d 1d 10800s; do
-		[ "$(du -sm "$CCACHE_DIR" | cut -f1)" -gt 3000 ] || break
+		[ "$(du -sm "$CCACHE_DIR" | cut -f1)" -gt "${CCACHE_KEEP_MB:-3000}" ] || break
 		ccache --evict-older-than "$age" > /dev/null
 	done
 	ccache --show-stats --verbose

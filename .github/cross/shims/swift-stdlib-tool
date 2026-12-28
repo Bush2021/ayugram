@@ -1,0 +1,3 @@
+#!/bin/bash
+# Since macOS 10.14.4 the Swift runtime is part of the system, so there is nothing to copy.
+exit 0

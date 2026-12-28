@@ -1,0 +1,2 @@
+#!/bin/bash
+exec "$CROSS_LLVM/swiftc" -resource-dir "$CROSS_SWIFT" "$@"

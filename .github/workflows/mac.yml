@@ -25,57 +25,75 @@ jobs:
     outputs:
       count: ${{ steps.plan.outputs.count }}
       parts: ${{ steps.plan.outputs.parts }}
+      icons: ${{ steps.icons.outputs.cache-hit }}
+      libraries: ${{ steps.cut.outputs.cache-hit == 'true' || steps.libraries.outputs.cache-hit == 'true' }}
+      started: ${{ steps.started.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Look for the icons.
+        id: icons
+        uses: actions/cache/restore@v6
+        with:
+          path: icons
+          key: macos-icons-${{ hashFiles('Telegram/Telegram/*.icon/**', '.github/scripts/mac_icons.sh') }}
+          lookup-only: true
+
+      - name: Look for the libraries that were cut down.
+        id: cut
+        uses: actions/cache/restore@v6
+        with:
+          path: Libraries
+          key: macos-cross-libraries-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/qt_version.py') }}-${{ hashFiles('.github/cross/libraries.sh') }}
+          lookup-only: true
+
+      # GitHub drops a cache that nobody asks for in a week, and building all libraries again takes hours.
+      - name: Look for all libraries.
+        id: libraries
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            Libraries
+            ThirdParty
+          key: macOS-libraries-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/qt_version.py') }}
+          lookup-only: true
+
+      - name: Look whether an app built this way has started on macOS.
+        id: started
+        uses: actions/cache/restore@v6
+        with:
+          path: started
+          key: &started macos-started-${{ hashFiles('.github/cross/**', '.github/workflows/mac.yml', 'Telegram/build/prepare/prepare.py', 'Telegram/build/qt_version.py') }}
+          lookup-only: true
 
       - name: Plan.
         id: plan
         if: ${{ !inputs.only_libs }}
+        # Without a plan the main job compiles everything itself.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        # GitHub runs five macOS jobs at a time.
-        run: python3 .github/scripts/ci_parts.py plan ccache-macos 5
+        run: python3 .github/scripts/ci_parts.py plan ccache-macos-linux 8
 
-  macos:
-    name: macOS
+  # Only Xcode builds the libraries, so a macOS machine does it when they change.
+  libraries:
+    name: Libraries
     needs: plan
-    if: ${{ !cancelled() }}
+    if: needs.plan.outputs.libraries != 'true'
     runs-on: xcode-27
     permissions:
-      actions: read
       contents: read
-
-    strategy:
-      matrix:
-        defines:
-          - ""
-    env: &env
-      UPLOAD_ARTIFACT: "true"
-      ONLY_CACHE: ${{ inputs.only_libs && 'true' || 'false' }}
-      PREPARE_PATH: "Telegram/build/prepare/prepare.py"
-      CCACHE_DIR: ${{ github.workspace }}/ccache
-      CCACHE_DEPEND: "true"
-      CCACHE_COMPILERCHECK: content
-      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
-      # ccache.sh drops what is old when it packs the cache.
-      CCACHE_MAXSIZE: 12G
-      # rcc writes file times into its output, and every checkout has new ones.
-      QT_RCC_SOURCE_DATE_OVERRIDE: "1767225600"
-
     steps:
-      - &repository
-        name: Get repository name.
+      - name: Get repository name.
         run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> $GITHUB_ENV
 
-      - &clone
-        name: Clone.
+      - name: Clone.
         uses: actions/checkout@v7
         with:
           submodules: recursive
           path: ${{ env.REPO_NAME }}
 
-      - &setup
-        name: First set up.
+      - name: First set up.
         run: |
           sudo chown -R `whoami`:admin /usr/local/share
 
@@ -84,8 +102,7 @@ jobs:
 
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
-      - &cleanup
-        name: Clean up preinstalled software.
+      - name: Clean up preinstalled software.
         run: |
           df -h /
           SELECTED_XCODE=$(cd "$(xcode-select -p)/../.." && pwd -P)
@@ -98,21 +115,19 @@ jobs:
           # The next steps don't need the space yet, so they don't wait for it.
           sudo nohup rm -rf "${unused[@]}" > /dev/null 2>&1 &
 
-      - &libraries-cache
-        name: Libraries cache.
+      - name: Libraries cache.
         id: cache-libs
         uses: actions/cache/restore@v6
         with:
           path: |
             Libraries
             ThirdParty
-          key: ${{ runner.OS }}-libraries-${{ hashFiles(format('{0}/{1}', env.REPO_NAME, env.PREPARE_PATH)) }}
+          key: ${{ runner.OS }}-libraries-${{ hashFiles(format('{0}/Telegram/build/prepare/prepare.py', env.REPO_NAME), format('{0}/Telegram/build/qt_version.py', env.REPO_NAME)) }}
           restore-keys: |
             ${{ runner.OS }}-libraries-
             ${{ runner.OS }}-libs-
 
       - name: Tools for libraries.
-        if: steps.cache-libs.outputs.cache-hit != 'true'
         run: |
           brew update
           brew upgrade || true
@@ -126,7 +141,6 @@ jobs:
 
       # Each Qt takes 10 GB, half of it a build tree that is installed next to it.
       - name: Drop replaced Qt builds.
-        if: steps.cache-libs.outputs.cache-hit != 'true'
         run: |
           qt="$(sed -n "s/.*\['QT'\] = '\(.*\)'/\1/p" "$REPO_NAME/Telegram/build/qt_version.py")"
           [ -d "Libraries/local/Qt-$qt" ]
@@ -135,12 +149,10 @@ jobs:
           find "Libraries/qt_$qt" -name '*.[ao]' -delete
           du -sh Libraries
 
-      - &prune
-        name: Free up some disk space.
+      - name: Free up some disk space.
         run: bash "$REPO_NAME/Telegram/build/libraries_prune.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -perm +111
 
       - name: Save Libraries cache.
-        if: steps.cache-libs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -148,43 +160,180 @@ jobs:
             ThirdParty
           key: ${{ steps.cache-libs.outputs.cache-primary-key }}
 
-      - &restore
-        name: Restore compiler cache.
-        id: ccache
-        if: env.ONLY_CACHE == 'false'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash "$REPO_NAME/.github/scripts/ccache.sh" install
-          bash "$REPO_NAME/.github/scripts/ccache.sh" restore ccache-macos
+  # The same goes for the icons.
+  icons:
+    name: Icons
+    needs: plan
+    if: ${{ !inputs.only_libs && needs.plan.outputs.icons != 'true' }}
+    runs-on: xcode-27
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
 
-      # Xcode takes no compiler launcher, and a compiler set in CC changes the environment of its scripts.
-      - &clang
-        name: Put ccache in front of clang.
-        if: env.ONLY_CACHE == 'false'
+      - run: .github/scripts/mac_icons.sh icons
+
+      - uses: actions/cache/save@v6
+        with:
+          path: icons
+          key: macos-icons-${{ hashFiles('Telegram/Telegram/*.icon/**', '.github/scripts/mac_icons.sh') }}
+
+  macos:
+    name: macOS
+    needs: [plan, libraries, icons]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.libraries.result != 'failure' && needs.icons.result != 'failure' && !inputs.only_libs }}
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      number: ${{ steps.build_number.outputs.number }}
+      version: ${{ steps.build_number.outputs.version }}
+      packed: ${{ steps.pack.outputs.packed }}
+    env: &env
+      REPO_NAME: ayugram
+      GH_TOKEN: ${{ github.token }}
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_DEPEND: "true"
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      CCACHE_MAXSIZE: 12G
+      CCACHE_KEEP_MB: 1600
+      QT_RCC_SOURCE_DATE_OVERRIDE: "1767225600"
+
+    steps:
+      - &clone
+        name: Clone.
+        uses: actions/checkout@v7
+        with:
+          path: ${{ env.REPO_NAME }}
+
+      - &submodules
+        name: Submodules.
+        background: true
+        run: python3 "$REPO_NAME/.github/scripts/submodules.py" "$REPO_NAME"
+
+      - &key
+        name: What the code generators are made of.
+        id: key
         run: |
-          cd "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr"
-          sudo cp -Rc bin bin-real
-          {
-            echo '#!/bin/bash'
-            env | sed -n "s/^\(CCACHE_[A-Z]*\)=\(.*\)$/export \1='\2'/p"
-            echo "ccache='$(command -v ccache)'"
-            echo "real='$PWD/bin-real/'"
-            echo "parts='$RUNNER_TEMP/parts'"
-            echo "root='$GITHUB_WORKSPACE/$REPO_NAME'"
-            cat "$GITHUB_WORKSPACE/$REPO_NAME/.github/scripts/ccache_clang.sh"
-          } > "$RUNNER_TEMP/clang"
-          for name in clang clang++; do
-            sudo rm "bin/$name"
-            sudo install -m 755 "$RUNNER_TEMP/clang" "bin/$name"
-          done
-          clang++ --version
+          key="$(git -C "$REPO_NAME" ls-tree HEAD .github/cross/{tools.sh,host/} Telegram/build/qt_version.py \
+            Telegram/{codegen,lib_base,lib_crl,lib_rpl} Telegram/ThirdParty/{GSL,expected,range-v3,zxcvbn} \
+            Telegram/SourceFiles/_other/ Telegram/SourceFiles/core/update_verify.{cpp,h} \
+            Telegram/SourceFiles/ui/passcode_strength_translit.{cpp,h} | sha256sum | cut -c1-32)"
+          echo "host=$key" >> "$GITHUB_OUTPUT"
+
+      - &libraries
+        name: Libraries.
+        id: libraries
+        background: true
+        uses: actions/cache/restore@v6
+        with:
+          path: Libraries
+          key: macos-cross-libraries-${{ hashFiles(format('{0}/Telegram/build/prepare/prepare.py', env.REPO_NAME), format('{0}/Telegram/build/qt_version.py', env.REPO_NAME)) }}-${{ hashFiles(format('{0}/.github/cross/libraries.sh', env.REPO_NAME)) }}
+
+      - &tools
+        name: Tools.
+        id: tools
+        background: true
+        uses: actions/cache/restore@v6
+        with:
+          path: cross/tools
+          key: macos-cross-tools-${{ hashFiles(format('{0}/.github/cross/tools.sh', env.REPO_NAME), format('{0}/Telegram/build/qt_version.py', env.REPO_NAME)) }}
+
+      - &apple
+        name: SDK.
+        background: true
+        run: python3 "$REPO_NAME/.github/cross/apple.py" cross/apple
+
+      - &generators
+        name: Code generators for Linux.
+        id: host
+        background: true
+        uses: actions/cache/restore@v6
+        with:
+          path: cross/host
+          key: macos-cross-host-${{ steps.key.outputs.host }}
+
+      - &rust
+        name: Rust.
+        background: true
+        run: |
+          rust="$(sed -n "s/^rustToolchain = '\(.*\)'/\1/p" "$REPO_NAME/Telegram/build/prepare/prepare.py")"
+          echo "RUSTUP_TOOLCHAIN=$rust" >> "$GITHUB_ENV"
+          rustup toolchain install "$rust" --profile minimal --target aarch64-apple-darwin
+
+      - &ccache
+        name: Restore compiler cache.
+        background: true
+        run: bash "$REPO_NAME/.github/scripts/ccache.sh" restore ccache-macos-linux
+
+      - &ready
+        name: Wait for all of it.
+        wait-all:
+
+      - &fetch_tools
+        name: Download the tools.
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          "$REPO_NAME/.github/cross/tools.sh"
+
+      - name: Save the tools.
+        if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: cross/tools
+          key: ${{ steps.tools.outputs.cache-primary-key }}
+
+      - &all_libraries
+        name: Libraries of the macOS build.
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            Libraries
+            ThirdParty
+          key: macOS-libraries-${{ hashFiles(format('{0}/Telegram/build/prepare/prepare.py', env.REPO_NAME), format('{0}/Telegram/build/qt_version.py', env.REPO_NAME)) }}
+          fail-on-cache-miss: true
+
+      - &fewer_libraries
+        name: Cut the libraries down.
+        if: steps.libraries.outputs.cache-hit != 'true'
+        run: |
+          "$REPO_NAME/.github/cross/libraries.sh" Libraries
+
+      - name: Save the libraries.
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: Libraries
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+
+      - &setup
+        name: Set up.
+        run: |
+          "$REPO_NAME/.github/cross/setup.sh"
+
+      - &host
+        name: Build the code generators.
+        if: steps.host.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl-dev libopengl-dev liblzma-dev libssl-dev > /dev/null
+          cmake -S "$REPO_NAME/.github/cross/host" -B cross/host -GNinja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$CROSS_TOOLS/qt" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build cross/host
+
+      - name: Save the code generators.
+        if: steps.host.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: cross/host
+          key: macos-cross-host-${{ steps.key.outputs.host }}
 
       - &number
         name: Build number.
         id: build_number
-        if: env.ONLY_CACHE == 'false'
         run: |
           cd "$REPO_NAME"
           number="$(git log -1 --format=%ct)"
@@ -196,77 +345,55 @@ jobs:
 
       - &configure
         name: Configure.
-        if: env.ONLY_CACHE == 'false'
+        id: configure
         run: |
-          cd $REPO_NAME/Telegram
-          echo "ARTIFACT_NAME=AyuGram" >> $GITHUB_ENV
-
+          cd "$REPO_NAME/Telegram"
+          # CMake knows that it builds for Apple only after project(), but the project asks before.
           ./configure.sh \
-          -D CMAKE_CONFIGURATION_TYPES=Release \
-          -D CMAKE_OSX_ARCHITECTURES=arm64 \
-          -D CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
-          -D TDESKTOP_API_ID=2040 \
-          -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
-          -D AYU_BUILD_NUMBER=$AYU_BUILD_NUMBER \
-          -D TDESKTOP_CARGO="$GITHUB_WORKSPACE/$REPO_NAME/.github/scripts/cached_cargo.py" \
-          -D CMAKE_POLICY_DEFAULT_CMP0218=OLD \
-          -D CMAKE_EXE_LINKER_FLAGS="-Wl,-x"
+            -D CMAKE_TOOLCHAIN_FILE="$PWD/../.github/cross/toolchain.cmake" \
+            -D APPLE=1 \
+            -D CMAKE_PROJECT_INCLUDE="$PWD/../.github/cross/project.cmake" \
+            -D CMAKE_CONFIGURATION_TYPES=Release \
+            -D CMAKE_C_COMPILER_LAUNCHER=ccache \
+            -D CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -D CMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -D CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+            -D TDESKTOP_API_ID=2040 \
+            -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
+            -D AYU_BUILD_NUMBER="$AYU_BUILD_NUMBER" \
+            -D TDESKTOP_CARGO="$PWD/../.github/scripts/cached_cargo.py" ||
+            { tail -150 ../out/CMakeFiles/CMakeConfigureLog.yaml; exit 1; }
 
-      # The other machines compile the Telegram target, this one everything it depends on.
       - name: Compile the first part.
         if: needs.plan.outputs.count > 0
-        run: |
-          cd $REPO_NAME/out
-          xcodebuild -project Telegram.xcodeproj -configuration Release -parallelizeTargets build \
-            -target td_export -target td_gram -target td_iv -target td_mtproto -target td_ui \
-            -target Updater -target Packer -target TelegramWidgetHelper
+        run: cd "$REPO_NAME" && python3 .github/scripts/ci_parts.py build 0 ${{ needs.plan.outputs.count }}
 
       - name: Take in the other parts.
         if: needs.plan.outputs.count > 0
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           bash "$REPO_NAME/.github/scripts/ccache.sh" parts ${{ needs.plan.outputs.count }} "macOS part"
-          # The compiler wrapper doesn't see the variables of later steps.
           echo "remote_storage = file://$RUNNER_TEMP/ccache-parts" >> "$CCACHE_DIR/ccache.conf"
 
-      - name: Telegram Desktop build.
-        if: env.ONLY_CACHE == 'false'
-        run: |
-          cd $REPO_NAME/Telegram
+      - name: Build.
+        run: cmake --build "$REPO_NAME/out" --config Release --target Telegram
 
-          # cmake --build ../out --config Release --parallel
-          # `xcodebuild` is used instead of `cmake --build` to make icons work properly.
-          # https://github.com/Bush2021/ayugram/blob/7d16d749fdaf55867754e8d8ef585d04c9382092/Telegram/CMakeLists.txt#L1996
-          xcodebuild -project ../out/Telegram.xcodeproj -scheme Telegram -configuration Release build
-          cmake --build ../out --config Release --target Packer
-
-      # A failed build keeps what it compiled, so its fix starts from there.
-      - name: Pack compiler cache.
-        id: pack-ccache
-        if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
-        shell: bash
-        run: bash "$REPO_NAME/.github/scripts/ccache.sh" pack
-
-      - uses: actions/upload-artifact@v7
-        name: Upload compiler cache.
-        if: ${{ !cancelled() && steps.pack-ccache.outcome == 'success' }}
+      - name: Icons.
+        uses: actions/cache/restore@v6
         with:
-          name: ccache-macos
-          path: ${{ runner.temp }}/ccache.tar
-          compression-level: 0
-          retention-days: 14
+          path: icons
+          key: macos-icons-${{ hashFiles(format('{0}/Telegram/Telegram/*.icon/**', env.REPO_NAME), format('{0}/.github/scripts/mac_icons.sh', env.REPO_NAME)) }}
+          fail-on-cache-miss: true
 
       - name: Sign app.
-        if: env.ONLY_CACHE == 'false'
         env:
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
-        run: bash $REPO_NAME/.github/scripts/sign_mac_app.sh $REPO_NAME/out/Release/AyuGram.app
+        run: |
+          "$REPO_NAME/.github/cross/finish.sh" "$REPO_NAME/out/Release/AyuGram.app" icons
 
       - name: Pack update.
         id: pack
-        if: env.ONLY_CACHE == 'false' && github.ref == 'refs/heads/dev'
+        if: github.ref == 'refs/heads/dev'
         env:
           SIGNING_KEY: ${{ secrets.AYU_UPDATE_SIGNING_KEY }}
         run: |
@@ -279,9 +406,9 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
           cd "$REPO_NAME/out/Release"
-          ./Packer \
+          "$CROSS_HOST_TOOLS/Packer" \
             -version "$AYU_APP_VERSION" \
-            -path AyuGram.app -arch arm64 \
+            -target mac -path AyuGram.app -arch arm64 \
             -channel stable -counter "$AYU_BUILD_NUMBER" \
             -keys-loc "$GITHUB_WORKSPACE/$REPO_NAME/Telegram/Resources/ayu/update" \
             -local-key "$key" -local-key-id ayu-2026a
@@ -290,17 +417,15 @@ jobs:
           echo "packed=true" >> "$GITHUB_OUTPUT"
 
       - name: Move artifact.
-        if: env.ONLY_CACHE == 'false' && env.UPLOAD_ARTIFACT == 'true'
         run: |
-          cd $REPO_NAME/out/Release
+          cd "$REPO_NAME/out/Release"
           mkdir artifact
           mv AyuGram.app artifact/
 
       - uses: actions/upload-artifact@v7
-        if: env.ONLY_CACHE == 'false' && env.UPLOAD_ARTIFACT == 'true'
         name: Upload artifact.
         with:
-          name: ${{ env.ARTIFACT_NAME }}
+          name: AyuGram
           path: ${{ env.REPO_NAME }}/out/Release/artifact/
 
       - uses: actions/upload-artifact@v7
@@ -310,77 +435,72 @@ jobs:
           name: update-armac
           path: update/
 
-    outputs:
-      number: ${{ steps.build_number.outputs.number }}
-      version: ${{ steps.build_number.outputs.version }}
-      packed: ${{ steps.pack.outputs.packed }}
+      # A failed build keeps what it compiled, so its fix starts from there.
+      - name: Pack compiler cache.
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: bash "$REPO_NAME/.github/scripts/ccache.sh" pack
 
-  # When a push recompiles much, these compile it together with the main job.
+      - name: Upload compiler cache.
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ccache-macos-linux
+          path: ${{ runner.temp }}/ccache.tar
+          compression-level: 0
+          retention-days: 14
+
   parts:
     name: macOS part ${{ matrix.part }}
-    needs: plan
-    if: needs.plan.outputs.count > 0
-    runs-on: xcode-27
-    # The main job compiles what a lost part was to.
-    continue-on-error: true
+    needs: [plan, libraries]
+    if: ${{ !cancelled() && needs.plan.outputs.count > 0 && needs.libraries.result != 'failure' }}
+    runs-on: ubuntu-24.04-arm
     permissions:
       actions: read
       contents: read
+    # The main job compiles what a lost part was to.
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.parts) }}
     env: *env
-
     steps:
-      - *repository
-
       - *clone
-
+      - *submodules
+      - *key
+      - *libraries
+      - *tools
+      - *apple
+      - *generators
+      - *rust
+      - *ccache
+      - *ready
+      - *fetch_tools
+      - *all_libraries
+      - *fewer_libraries
       - *setup
-
-      - *cleanup
-
-      - *libraries-cache
-
-      - name: Leave building libraries to the main job.
-        if: steps.cache-libs.outputs.cache-hit != 'true'
-        run: exit 1
-
-      - *prune
-
-      - *restore
-
-      - *clang
-
+      - *host
       - *number
-
       - *configure
 
       - name: Compile this part.
         run: |
-          mkdir "$RUNNER_TEMP/parts"
-          cd "$RUNNER_TEMP/parts"
-          : > empty.c
-          clang -target arm64-apple-macos12.0 -c empty.c -o empty.o --serialize-diagnostics empty.dia
-          echo $((${{ needs.plan.outputs.count }} - 1)) > count
-          echo ${{ matrix.part }} > part
           echo "remote_storage = file://$RUNNER_TEMP/ccache-part" >> "$CCACHE_DIR/ccache.conf"
-
-          # Linking the app fails, because most of its objects are empty here.
-          xcodebuild -project "$GITHUB_WORKSPACE/$REPO_NAME/out/Telegram.xcodeproj" -scheme Telegram -configuration Release \
-            -IDEBuildingContinueBuildingAfterErrors=YES build | tee "$RUNNER_TEMP/part.log" | grep -E "error:|warning: .*ccache|BUILD" || true
+          cd "$REPO_NAME" && python3 .github/scripts/ci_parts.py build ${{ matrix.part }} ${{ needs.plan.outputs.count }}
 
       - name: Pack this part.
+        if: ${{ !cancelled() }}
         run: |
           ccache --show-stats
           cd "$RUNNER_TEMP"
           mkdir -p ccache-part
+          # The main job compiles the precompiled headers itself.
+          find ccache-part -type f -size +30M -print -delete
           tar -cf ccache-part.tar -C ccache-part .
           ls -l ccache-part.tar
 
       - uses: actions/upload-artifact@v7
-        name: Upload this part.
+        if: ${{ !cancelled() }}
         with:
           name: ccache-part-${{ matrix.part }}
           path: ${{ runner.temp }}/ccache-part.tar
@@ -388,10 +508,50 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  # A wrong linker option still gives an app with a valid signature, so the first one built in a new way has to start.
+  start:
+    name: Start on macOS
+    needs: [plan, macos]
+    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.plan.outputs.started != 'true' }}
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: AyuGram
+          path: app
+
+      - name: Check the signature.
+        run: |
+          chmod +x app/AyuGram.app/Contents/{MacOS,Helpers,Frameworks}/*
+          codesign --verify --deep --strict --verbose=2 app/AyuGram.app
+          python3 Telegram/build/sign_mac.py --check app/AyuGram.app
+
+      - name: Start the app.
+        run: |
+          mkdir data
+          app/AyuGram.app/Contents/MacOS/AyuGram -noupdate -workdir "$PWD/data" &
+          sleep 30
+          kill $!
+          grep "SurfaceRhi created" data/log.txt
+          touch started
+
+      - name: Show why it ended.
+        if: failure()
+        run: cat data/log.txt ~/Library/Logs/DiagnosticReports/*.ips
+
+      - uses: actions/cache/save@v6
+        with:
+          path: started
+          key: *started
+
   publish:
     name: Publish nightly
-    needs: macos
-    if: ${{ !cancelled() && needs.macos.outputs.packed == 'true' }}
+    needs: [plan, macos, start]
+    if: ${{ !cancelled() && needs.macos.outputs.packed == 'true' && (needs.plan.outputs.started == 'true' || needs.start.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       actions: read

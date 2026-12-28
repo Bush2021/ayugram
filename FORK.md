@@ -63,7 +63,7 @@ Every merge must preserve these paths:
 
 ## Notes for parts of the code
 
-`.claude/rules/` holds what concerns only some files: `updates.md` for the update feed and releases, `build-time.md` for the compiler cache and what makes a push recompile. Claude Code loads a note when a file its `paths` name is opened; other agents read the one that matches, and a sync reads all of them. When a change settles something new about those files, update the note in the same push.
+`.claude/rules/` holds what concerns only some files: `updates.md` for the update feed and releases, `build-time.md` for the compiler cache and what makes a push recompile, `mac-cross.md` for the macOS build on Linux. Claude Code loads a note when a file its `paths` name is opened; other agents read the one that matches, and a sync reads all of them. When a change settles something new about those files, update the note in the same push.
 
 ## Fork-owned (not merged from upstream)
 
