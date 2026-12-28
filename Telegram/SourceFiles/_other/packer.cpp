@@ -578,6 +578,7 @@ int main(int argc, char *argv[])
 	int version = 0;
 	[[maybe_unused]] bool targetwin64 = false;
 	[[maybe_unused]] bool targetwinarm = false;
+	[[maybe_unused]] bool targetmac = false;
 	[[maybe_unused]] bool targetarmac = false;
 	QFileInfoList files;
 	for (int i = 0; i < argc; ++i) {
@@ -589,6 +590,7 @@ int main(int argc, char *argv[])
 		} else if (string("-target") == argv[i] && i + 1 < argc) {
 			targetwin64 = (string("win64") == argv[i + 1]);
 			targetwinarm = (string("winarm") == argv[i + 1]);
+			targetmac = (string("mac") == argv[i + 1]);
 		} else if (string("-arch") == argv[i] && i + 1 < argc) {
 			targetarmac = (string("arm64") == argv[i + 1]);
 			if (!targetarmac && string("x86_64") != argv[i + 1]) {
@@ -668,8 +670,8 @@ int main(int argc, char *argv[])
 		V2Target.os = Os::Mac;
 		V2Target.arch = targetarmac ? Arch::Arm : Arch::X64;
 #else
-		V2Target.os = Os::Linux;
-		V2Target.arch = Arch::X64;
+		V2Target.os = targetmac ? Os::Mac : Os::Linux;
+		V2Target.arch = targetarmac ? Arch::Arm : Arch::X64;
 #endif
 	}
 
