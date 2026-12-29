@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CCACHE_DIR: ${{ github.workspace }}/../ccache
+      # A failed build lists every compile error, not only the first.
+      KEEP_GOING: 1
 
     steps:
       - name: Clean up preinstalled software.
