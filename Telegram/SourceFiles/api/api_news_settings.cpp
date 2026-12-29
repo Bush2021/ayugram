@@ -14,6 +14,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "storage/storage_account.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Api {
 namespace {
 
@@ -104,6 +108,8 @@ std::vector<LanguageId> NewsExcludedLanguages(
 
 bool NewsTranslatesChannels(not_null<Main::Session*> session) {
 	return session->premium()
+		|| (AyuSettings::getInstance().translationProvider()
+			!= TranslationProvider::Telegram)
 		|| session->appConfig().get<bool>(
 			u"feed_translations_neighbors_nopremium"_q,
 			false);
