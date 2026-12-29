@@ -549,6 +549,7 @@ FileLoadTask::FileLoadTask(VoiceArgs &&args)
 , _type(args.video ? SendMediaType::Round : SendMediaType::Audio)
 , _videoSource(std::move(args.videoSource.trim))
 , _shapes(std::move(args.videoSource.shapes))
+, _caption(std::move(args.caption))
 , _transcription(std::move(args.transcription)) {
 }
 

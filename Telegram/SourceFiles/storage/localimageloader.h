@@ -292,6 +292,7 @@ public:
 		Api::RoundVideoSource videoSource;
 		FileLoadTo to;
 		HistoryTranscription transcription;
+		TextWithTags caption; // AyuGram: a forward without the author keeps it.
 	};
 
 	explicit FileLoadTask(Args &&args);
