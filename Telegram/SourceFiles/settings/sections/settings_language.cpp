@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_language.h"
 
-#include "base/platform/base_platform_info.h"
 #include "base/event_filter.h"
 #include "boxes/language_box.h"
 #include "boxes/language_list_loader.h"
@@ -15,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
-#include "platform/platform_translate_provider.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
@@ -186,14 +184,6 @@ void IndexControls(Builder::SectionBuilder &builder) {
 		builder.addControl({
 			.id = u"language/do-not-translate"_q,
 			.title = tr::lng_translate_settings_choose(),
-		});
-	}
-	if (buttonEnabled && Platform::IsTranslateProviderAvailable()) {
-		builder.addControl({
-			.id = u"language/platform"_q,
-			.title = Platform::IsMac()
-				? tr::lng_translate_settings_use_platform_mac()
-				: tr::lng_translate_settings_use_platform_linux(),
 		});
 	}
 }
