@@ -10,7 +10,8 @@ Compiling is not proof. Run the changed part, look at the picture, and say what 
 ## Where
 
 - **In this session** by default. With CI's compiler cache the first build takes about 5 minutes instead of 85, plus about 3 to fetch the cache, the image and the submodules at the same time. A small change after it takes under a minute.
-- **In CI** when Docker, the machine or the network can't do it, or when the change recompiles many files, such as a widely included header or a Telegram merge. A run takes 10 to 14 minutes when few files recompile, and up to 85 when all do. It goes on while the session sleeps.
+- **In CI** when Docker, the machine or the network can't do it, or when the change recompiles many files, such as a widely included header. A run takes 10 to 14 minutes when few files recompile, and up to 85 when all do. It goes on while the session sleeps.
+- **A Telegram merge** needs no run of its own. `sync-tg` pushes it to `dev`, and the builds that push starts check it.
 
 ## In this session
 
