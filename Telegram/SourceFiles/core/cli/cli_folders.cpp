@@ -59,8 +59,8 @@ namespace {
 } // namespace
 
 int PrintFoldersHelp() {
-	const auto help = R"(Telegram --folders ACTION [--account ID] [--json]
-                          [--workdir PATH]
+	const auto help = R"(AyuGram --folders ACTION [--account ID] [--json]
+                         [--workdir PATH]
 
   list [--full]       Show folders in tab order
   get ID              Show rules, chat IDs and title entities

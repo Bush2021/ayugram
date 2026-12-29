@@ -52,7 +52,7 @@ int RunControl(
 	socket.setReadBufferSize(kMaxRequestSize);
 	socket.connectToServer(name);
 	if (!socket.waitForConnected(kTimeout)) {
-		return PrintFailure(u"Could not connect to running Telegram."_q);
+		return PrintFailure(u"Could not connect to running AyuGram."_q);
 	} else if (!Platform::LocalSocketPeerAllowed(socket.socketDescriptor())) {
 		return PrintFailure(u"Untrusted socket peer."_q);
 	}

@@ -91,7 +91,7 @@ namespace {
 	};
 	if (topic == Help::Notifications) {
 		heading("Manage desktop notifications");
-		text += "\n  Telegram --notifications [ACTION] [--json]"
+		text += "\n  AyuGram --notifications [ACTION] [--json]"
 			" [--workdir DIR]\n\n"
 			"With no action, print 'enabled' or 'disabled' as in the tray.\n"
 			"Use --json to include sound and flashing settings.\n\n";
@@ -101,7 +101,7 @@ namespace {
 		row("toggle", "", "Switch notifications on or off");
 	} else if (topic == Help::Theme) {
 		heading("Manage desktop themes");
-		text += "\n  Telegram --theme [ACTION] [--json] [--workdir DIR]\n\n"
+		text += "\n  AyuGram --theme [ACTION] [--json] [--workdir DIR]\n\n"
 			"With no action, print the current theme path or 'default'.\n\n";
 		heading("Actions");
 		row("apply", "FILE", "Load a .tdesktop-theme or .tdesktop-palette");
@@ -115,7 +115,7 @@ namespace {
 	}
 	if (topic == Help::Proxy) {
 		heading("Manage Telegram proxies");
-		text += "\n  Telegram --proxy ACTION [ARG] [--json]"
+		text += "\n  AyuGram --proxy ACTION [ARG] [--json]"
 			" [--workdir DIR]\n\n";
 		heading("Proxies");
 		row("list", "", "List saved proxies");
@@ -134,10 +134,10 @@ namespace {
 		section("Options", { Key::Json, Key::WorkDir });
 		text += '\n';
 		heading("Examples");
-		text += "  Telegram --proxy check all --json\n"
-			"  Telegram --proxy list --json\n"
-			"  Telegram --proxy use 0\n"
-			"  Telegram --proxy add - < proxy.txt\n"
+		text += "  AyuGram --proxy check all --json\n"
+			"  AyuGram --proxy list --json\n"
+			"  AyuGram --proxy use 0\n"
+			"  AyuGram --proxy add - < proxy.txt\n"
 			"\nRequires a running instance with local automation enabled.\n"
 			"IDs are positions in the current list, starting at 0.\n"
 			"Use '-' for LINK to keep secrets out of the command line.\n";
@@ -150,7 +150,7 @@ namespace {
 		return text;
 	}
 	heading(AppName.utf8());
-	text += "\n  Telegram [options] [--] [FILE ... | URL ...]\n";
+	text += "\n  AyuGram [options] [--] [FILE ... | URL ...]\n";
 	section("General", { Key::Help, Key::Version });
 	section(
 		"Startup",
@@ -161,6 +161,7 @@ namespace {
 			Key::StartInTray,
 			Key::AutoStart,
 			Key::NoUpdate,
+			Key::Ghost,
 			Key::NoLogFile,
 			Key::Debug,
 		});
@@ -178,12 +179,12 @@ namespace {
 		{ Key::Theme, Key::Notifications, Key::Json });
 	text += '\n';
 	heading("Examples");
-	text += "  Telegram --start-in-tray\n"
-		"  Telegram --workdir ./TelegramWork\n"
-		"  Telegram --proxy next\n"
-		"  Telegram --check-for-updates --json\n"
-		"  Telegram --theme apply ./night.tdesktop-theme\n"
-		"\nFor details, run e.g. 'Telegram --theme --help'.\n";
+	text += "  AyuGram --start-in-tray\n"
+		"  AyuGram --workdir ./AyuGramWork\n"
+		"  AyuGram --proxy next\n"
+		"  AyuGram --check-for-updates --json\n"
+		"  AyuGram --theme apply ./night.tdesktop-theme\n"
+		"\nFor details, run e.g. 'AyuGram --theme --help'.\n";
 	return text;
 }
 
@@ -294,8 +295,8 @@ template <Help Topic>
 #endif
 		auto file = QFile(u":/gui/art/version.bin"_q);
 		if (file.open(QIODevice::ReadOnly)) {
-			return "\033[38;2;245;251;255mTelegram "
-				"\033[38;2;72;204;255mDesktop\033[0m "
+			return "\033[38;2;245;245;245mAyuGram "
+				"\033[38;2;196;176;255mDesktop\033[0m "
 				+ version
 				+ '\n'
 				+ "\033[38;2;130;148;174m"
@@ -304,27 +305,7 @@ template <Help Topic>
 				+ VersionLogo(file);
 		}
 	}
-	const auto text = AppName.utf8() + ' ' + version + '\n' + details;
-	if (columns >= 30) {
-		return text
-			+ QByteArray(
-			"\n"
-			"          .:++####++:.\n"
-			"       :+##############+:\n"
-			"     :####################:\n"
-			"   .+######################+.\n"
-			"   ###############++.  ######\n"
-			"  :###########+.      +######:\n"
-			"  +#######+.    .+#   #######+\n"
-			"  +####+.    .+##    .#######+\n"
-			"  :###########.      +#######:\n"
-			"   ############+:    ########\n"
-			"   '+#############+:+######+'\n"
-			"     :####################:\n"
-			"       :+##############+:\n"
-			"          ':++####++:'\n");
-	}
-	return text;
+	return AppName.utf8() + ' ' + version + '\n' + details;
 }
 
 } // namespace
