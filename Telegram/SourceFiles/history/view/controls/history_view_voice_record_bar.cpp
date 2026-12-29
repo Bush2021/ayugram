@@ -4196,7 +4196,7 @@ bool VoiceRecordBar::createVideoRecorder() {
 	const auto shapesAllowed = _show->session().appConfig().get<bool>(
 		u"round_video_rectangle_allowed"_q,
 		false);
-	const auto locked = shapesAllowed && !_show->session().premium();
+	const auto locked = shapesAllowed && !_show->session().serverPremium();
 	const auto hiding = [=](not_null<Ui::RoundVideoRecorder*> which) {
 		if (_videoRecorder.get() == which) {
 			_videoHiding.push_back(base::take(_videoRecorder));
