@@ -25,8 +25,30 @@ jobs:
     outputs:
       count: ${{ steps.plan.outputs.count }}
       parts: ${{ steps.plan.outputs.parts }}
+      key: ${{ steps.libraries.outputs.key }}
+      libraries: ${{ steps.libraries.outputs.found }}
     steps:
       - uses: actions/checkout@v7
+
+      # The cache action can't find a Windows cache from Linux, so this asks for the list of caches.
+      - name: Look for the libraries.
+        id: libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          key="$({
+            cat Telegram/build/prepare/prepare.py Telegram/build/qt_version.py
+            grep "SDK version" docs/building-win.md
+          } | sha256sum | cut -c1-32)"
+          found=true
+          for cache in third-party libs qt; do
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=Windows-x64-workspace-$cache-$key" \
+              --jq '[.actions_caches[] | select(.ref == env.GITHUB_REF or .ref == "refs/heads/dev")] | length' || echo 0)"
+            echo "$cache: $count"
+            [ "$count" -gt 0 ] || found=false
+          done
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "found=$found" >> "$GITHUB_OUTPUT"
 
       - name: Plan.
         id: plan
@@ -37,8 +59,8 @@ jobs:
 
   windows:
     name: Windows
-    needs: plan
-    if: ${{ !cancelled() }}
+    needs: [plan, libraries]
+    if: ${{ !cancelled() && needs.plan.outputs.key != '' && needs.libraries.result != 'failure' && !inputs.only_libs }}
     runs-on: windows-latest
     permissions:
       actions: read
@@ -52,7 +74,7 @@ jobs:
     env: &env
       UPLOAD_ARTIFACT: "true"
       ONLY_CACHE: ${{ inputs.only_libs && 'true' || 'false' }}
-      PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+      CACHE_KEY: ${{ needs.plan.outputs.key }}
       CCACHE_DIR: ${{ github.workspace }}\ccache
       CCACHE_DEPEND: "true"
       CCACHE_COMPILERCHECK: content
@@ -123,10 +145,6 @@ jobs:
 
           sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake
 
-          echo "$(sha256sum $TBUILD/$REPO_NAME/$PREPARE_PATH | awk '{ print $1 }')" >> CACHE_KEY.txt
-          echo "$SDK" >> CACHE_KEY.txt
-          echo "CACHE_KEY=$(sha256sum CACHE_KEY.txt | awk '{ print $1 }')" >> $GITHUB_ENV
-
           echo "Configurate git for cherry-picks."
           git config --global user.email "you@example.com"
           git config --global user.name "Sample"
@@ -193,7 +211,8 @@ jobs:
           key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-qt-${{ env.CACHE_KEY }}
           restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-qt-
 
-      - name: Libraries.
+      - &build_libraries
+        name: Libraries.
         env:
           GYP_MSVS_OVERRIDE_PATH: 'C:\Program Files\Microsoft Visual Studio\18\Enterprise\'
           GYP_MSVS_VERSION: 2026
@@ -244,14 +263,16 @@ jobs:
         shell: bash
         run: bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
 
-      - name: Save ThirdParty cache.
+      - &save_third_party
+        name: Save ThirdParty cache.
         if: steps.cache-third-party.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.TBUILD }}\ThirdParty
           key: ${{ steps.cache-third-party.outputs.cache-primary-key }}
 
-      - name: Save Libraries cache.
+      - &save_libraries
+        name: Save Libraries cache.
         if: steps.cache-libs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -263,7 +284,8 @@ jobs:
             !${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
           key: ${{ steps.cache-libs.outputs.cache-primary-key }}
 
-      - name: Save Qt cache.
+      - &save_qt
+        name: Save Qt cache.
         if: steps.cache-qt.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -430,11 +452,57 @@ jobs:
       version: ${{ steps.build_number.outputs.version }}
       packed: ${{ steps.pack.outputs.packed }}
 
+  # The other jobs wait for the libraries, so that every machine finds them in the cache.
+  libraries:
+    name: Libraries
+    needs: plan
+    if: needs.plan.outputs.libraries != 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        arch: [x64]
+        generator: ["Ninja Multi-Config"]
+    env: *env
+    defaults: *defaults
+
+    steps:
+      - *aside
+
+      - *directories
+
+      - *repository
+
+      - *clone
+
+      - *setup
+
+      - *tools
+
+      - *nuget
+
+      - *third-party
+
+      - *libraries-cache
+
+      - *qt
+
+      - *build_libraries
+
+      - *prune
+
+      - *save_third_party
+
+      - *save_libraries
+
+      - *save_qt
+
   # When a push recompiles much, these compile it together with the main job.
   parts:
     name: Windows part ${{ matrix.part }}
-    needs: plan
-    if: needs.plan.outputs.count > 0
+    needs: [plan, libraries]
+    if: ${{ !cancelled() && needs.plan.outputs.count > 0 && needs.libraries.result != 'failure' }}
     runs-on: windows-latest
     # The main job compiles what a lost part was to.
     continue-on-error: true
