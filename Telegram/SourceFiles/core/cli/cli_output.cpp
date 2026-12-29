@@ -180,7 +180,7 @@ namespace {
 	text += '\n';
 	heading("Examples");
 	text += "  AyuGram --start-in-tray\n"
-		"  AyuGram --workdir ./TelegramWork\n"
+		"  AyuGram --workdir ./AyuGramWork\n"
 		"  AyuGram --proxy next\n"
 		"  AyuGram --check-for-updates --json\n"
 		"  AyuGram --theme apply ./night.tdesktop-theme\n"
@@ -295,8 +295,8 @@ template <Help Topic>
 #endif
 		auto file = QFile(u":/gui/art/version.bin"_q);
 		if (file.open(QIODevice::ReadOnly)) {
-			return "\033[38;2;245;251;255mAyuGram "
-				"\033[38;2;72;204;255mDesktop\033[0m "
+			return "\033[38;2;245;245;245mAyuGram "
+				"\033[38;2;196;176;255mDesktop\033[0m "
 				+ version
 				+ '\n'
 				+ "\033[38;2;130;148;174m"
@@ -305,27 +305,7 @@ template <Help Topic>
 				+ VersionLogo(file);
 		}
 	}
-	const auto text = AppName.utf8() + ' ' + version + '\n' + details;
-	if (columns >= 30) {
-		return text
-			+ QByteArray(
-			"\n"
-			"          .:++####++:.\n"
-			"       :+##############+:\n"
-			"     :####################:\n"
-			"   .+######################+.\n"
-			"   ###############++.  ######\n"
-			"  :###########+.      +######:\n"
-			"  +#######+.    .+#   #######+\n"
-			"  +####+.    .+##    .#######+\n"
-			"  :###########.      +#######:\n"
-			"   ############+:    ########\n"
-			"   '+#############+:+######+'\n"
-			"     :####################:\n"
-			"       :+##############+:\n"
-			"          ':++####++:'\n");
-	}
-	return text;
+	return AppName.utf8() + ' ' + version + '\n' + details;
 }
 
 } // namespace

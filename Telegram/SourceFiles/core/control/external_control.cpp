@@ -133,7 +133,7 @@ void RequestEnableAutomation() {
 		FillAutomationConfirmBox(
 			box,
 			u"An external program is trying to control "
-			u"Telegram Desktop over the local socket — read open "
+			u"AyuGram Desktop over the local socket — read open "
 			u"windows and activate them, change the proxy and theme, "
 			u"turn notifications on or off, lock the app, read chat IDs "
 			u"and edit synced chat folders.\n\n"
@@ -868,7 +868,7 @@ QByteArray HandleExternalControl(
 		}
 		RequestEnableAutomation();
 		return Error(u"local automation is disabled — confirm in the "
-			u"Telegram window to enable"_q);
+			u"AyuGram window to enable"_q);
 	} else if (command == u"automation-off"_q) { // TEMP test helper.
 		Core::App().settings().writePref<bool>(kAutomationKey, false);
 		auto object = QJsonObject();

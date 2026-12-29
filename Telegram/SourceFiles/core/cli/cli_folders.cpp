@@ -60,7 +60,7 @@ namespace {
 
 int PrintFoldersHelp() {
 	const auto help = R"(AyuGram --folders ACTION [--account ID] [--json]
-                          [--workdir PATH]
+                         [--workdir PATH]
 
   list [--full]       Show folders in tab order
   get ID              Show rules, chat IDs and title entities
