@@ -145,7 +145,8 @@ template <typename Attributes>
 		h,
 		MTPint(), // preload_prefix_size
 		MTPdouble(), // video_start_ts
-		MTPstring()); // video_codec
+		MTPstring(), // video_codec
+		MTPVideoMessageDisplayMetadata());
 }
 
 [[nodiscard]] MTPDocumentAttribute Audio(

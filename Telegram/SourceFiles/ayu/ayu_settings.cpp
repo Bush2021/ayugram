@@ -14,6 +14,7 @@
 #include "ayu/ayu_worker.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/launcher.h"
 #include "features/filters/filters_cache_controller.h"
 #include "features/translator/ayu_translator.h"
 #include "main/main_domain.h"
@@ -652,7 +653,7 @@ void AyuSettings::load() {
 		}
 	}
 
-	if (cGhost()) {
+	if (Core::Launcher::Instance().launchRequest().options.ghost) {
 		auto &ghost = AyuSettings::ghost();
 		ghost._sendReadMessages = false;
 		ghost._sendReadStories = false;

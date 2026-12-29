@@ -208,6 +208,7 @@ ControllerObject::ControllerObject(
 	state.requesting = false;
 	state.singlePeer = peer;
 	state.singleTopicRootId = _topicRootId;
+	state.singleTopicTitle = _topicTitle;
 	setState(std::move(state));
 }
 
@@ -821,7 +822,9 @@ ProcessingState ControllerObject::stateTopic(
 		result.entityIndex = 0;
 		result.entityCount = 1;
 		result.itemIndex = _messagesWritten + progress.itemIndex;
-		result.itemCount = std::max(_messagesCount, result.itemIndex);
+		result.itemCount = _settings.hasDateLimits()
+			? 0
+			: std::max(_messagesCount, result.itemIndex);
 		result.bytesRandomId = progress.randomId;
 		if (!progress.path.isEmpty()) {
 			const auto last = progress.path.lastIndexOf('/');

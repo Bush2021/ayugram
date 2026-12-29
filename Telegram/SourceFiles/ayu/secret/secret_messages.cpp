@@ -393,6 +393,7 @@ template <typename Data>
 		reply,
 		MTP_int(record.date),
 		MTP_string(record.text.text),
+		MTPVector<MTPTranscriptionTimestamp>(),
 		media,
 		MTPReplyMarkup(),
 		entities,

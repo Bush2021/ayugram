@@ -28,6 +28,7 @@ struct SessionsList;
 struct DialogsInfo;
 struct DialogInfo;
 struct MessagesSlice;
+struct MessagePage;
 struct Message;
 struct Story;
 struct FileOrigin;
@@ -50,9 +51,6 @@ public:
 	rpl::producer<Output::Result> ioErrors() const;
 
 	struct StartInfo {
-		int userpicsCount = 0;
-		int storiesCount = 0;
-		int profileMusicCount = 0;
 		int dialogsCount = 0;
 	};
 	void startExport(
@@ -147,9 +145,6 @@ private:
 
 	void startMainSession(FnMut<void()> done);
 	void sendNextStartRequest();
-	void requestUserpicsCount();
-	void requestStoriesCount();
-	void requestProfileMusicCount();
 	void requestSplitRanges();
 	void requestDialogsCount();
 	void requestLeftChannelsCount();
@@ -213,27 +208,16 @@ private:
 		std::vector<Data::DialogInfo> &&from,
 		int splitIndex);
 
-	void requestMessagesCount(int localSplitIndex);
-	void requestMessagesCountFromDate(int localSplitIndex, int count);
-	void requestDatedAccountMessagesCount(
-		int localSplitIndex,
-		int count,
-		bool fromCoversSplit,
-		int tillOffsetDate);
-	void requestMessagesCountAtDate(
-		int localSplitIndex,
-		int offsetDate,
-		std::optional<int> expectedCount,
-		Fn<void(std::optional<int>)> done);
-	void checkFirstMessageDate(
-		int localSplitIndex,
-		int count,
-		Fn<void(int, bool)> done);
-	void messagesCountLoaded(
-		int localSplitIndex,
-		int count,
-		std::optional<int> rangeCount = {});
+	void requestMessagesCount(int index);
+	void countMessages(
+		int index,
+		const Data::MessagePage &page,
+		Fn<void(int)> done);
+	[[nodiscard]] bool startChat();
 	void requestMessagesSlice();
+	void consumeMessagesSlice(
+		const MTPmessages_Messages &result,
+		const Data::MessagePage &page);
 	void requestChatMessages(
 		int splitIndex,
 		int offsetId,
@@ -263,8 +247,7 @@ private:
 		Data::Message &message);
 	void loadNextMessageFile();
 	[[nodiscard]] std::optional<QByteArray> getCustomEmoji(
-		Data::Message &message,
-		QByteArray &data);
+		const QByteArray &data);
 	bool messageCustomEmojiReady(Data::Message &message);
 	bool loadMessageFileProgress(int index, FileProgress value);
 	void loadMessageFileDone(

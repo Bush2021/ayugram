@@ -14,7 +14,7 @@ PRIVATE
     ayu/features/markdown_copy/markdown_text.cpp
     ayu/features/markdown_copy/markdown_text.h
     tests/test_ayu_markdown_copy.cpp
-    tests/test_named_checks.hpp
+    tests/test_named_checks.h
 )
 
 target_include_directories(test_ayu_markdown_copy

@@ -5,7 +5,7 @@
 //
 // Copyright @Bush2021, 2026
 #include "ayu/features/markdown_copy/markdown_text.h"
-#include "tests/test_named_checks.hpp"
+#include "tests/test_named_checks.h"
 
 namespace {
 
