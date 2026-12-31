@@ -169,6 +169,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+          # Removing them again takes 10 seconds and more.
+          persist-credentials: false
 
       - &submodules
         name: Submodules.
@@ -484,6 +486,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: trial-log
+          include-hidden-files: true
           path: |
             ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out\.ninja_log
 

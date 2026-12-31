@@ -9,9 +9,9 @@ print(command[:3000], flush=True)
 start = time.time()
 subprocess.run(["ninja", "-d", "keeprsp", "-f", "build-Release.ninja", "Release/AyuGram.exe"], stdout=subprocess.DEVNULL)
 print(f"relink through ninja: {time.time() - start:.1f} s", flush=True)
-link = re.search(r" -- (\S*link\.exe .*?) && ", command)[1]
-link = re.sub(r"/(out|implib|pdb):\S+", "", link)
-exe, rest = link.split(" ", 1)
+exe, rest = re.search(r' -- ("[^"]*link\.exe"|\S*link\.exe) (.*?)(?: && |"?\n|$)', command).groups()
+rest = re.sub(r"/(out|implib|pdb):\S+", "", rest)
+print(rest)
 tools = Path(os.environ["VCINSTALLDIR"])
 newer = sorted((tools / "Tools/MSVC").glob("*/bin/HostX64/x64/link.exe"))[-1]
 lld = tools / "Tools/Llvm/x64/bin/lld-link.exe"
