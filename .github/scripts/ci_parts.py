@@ -176,8 +176,8 @@ def waiting_less(source):
     def shortened(line):
         if not line.startswith("build ") or "_LINKER__" in line:
             return line
-        # What a command reads itself stays: the hash of the widget helper is compiled into the app.
-        kept, order, waited = line.partition(" || ") if ": CUSTOM_COMMAND" in line else ("", "", line)
+        # What a command or target needs itself stays: the hash of the widget helper is compiled into the app.
+        kept, order, waited = line.partition(" || ")
         return kept + order + finished.sub("", waited)
 
     return "\n".join(map(shortened, source.split("\n")))

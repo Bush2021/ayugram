@@ -409,7 +409,7 @@ jobs:
         run: |
           set OUT=%TBUILD%\%REPO_NAME%\out\Release
           mkdir artifact
-          move %OUT%\AyuGram.exe artifact/
+          move %OUT%\AyuGram.exe artifact/ || exit /b 1
           move %OUT%\Updater.exe artifact/
           xcopy %OUT%\modules artifact\modules\ /E /I /Y
 
