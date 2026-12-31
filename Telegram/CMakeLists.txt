@@ -3263,6 +3263,8 @@ PRIVATE
     webauthn/webauthn_common.h
     window/main_window.cpp
     window/main_window.h
+    window/notifications_emoji.cpp
+    window/notifications_emoji.h
     window/notifications_manager.cpp
     window/notifications_manager.h
     window/notifications_manager_default.cpp
@@ -3325,6 +3327,8 @@ PRIVATE
     window/window_session_controller_link_info.h
     window/window_setup_email.cpp
     window/window_setup_email.h
+    window/window_stickers_toast.cpp
+    window/window_stickers_toast.h
     window/window_text_drop.cpp
     window/window_text_drop.h
     window/window_top_bar_wrap.h

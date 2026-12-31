@@ -70,6 +70,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_lock_widgets.h"
 #include "window/window_session_controller.h"
+#include "window/window_stickers_toast.h"
 
 #include "styles/style_layers.h"
 
@@ -328,6 +329,7 @@ Session::Session(
 
 	Core::App().downloadManager().trackSession(this);
 	Tgw::StartStorage(this);
+	Window::SetupStickersToasts(this);
 
 	appConfig().value(
 	) | rpl::on_next([=] {

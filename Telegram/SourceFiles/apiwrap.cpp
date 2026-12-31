@@ -1913,12 +1913,17 @@ void ApiWrap::saveStickerSets(
 	request(base::take(reorderRequestId())).cancel();
 
 	const auto stickersSaveOrder = [=] {
-		if (localOrder.size() < 2) {
+		const auto &currentOrder = (type == Data::StickersType::Emoji)
+			? _session->data().stickers().emojiSetsOrder()
+			: (type == Data::StickersType::Masks)
+			? _session->data().stickers().maskSetsOrder()
+			: _session->data().stickers().setsOrder();
+		if (currentOrder.size() < 2) {
 			return;
 		}
 		QVector<MTPlong> mtpOrder;
-		mtpOrder.reserve(localOrder.size());
-		for (const auto setId : std::as_const(localOrder)) {
+		mtpOrder.reserve(currentOrder.size());
+		for (const auto setId : std::as_const(currentOrder)) {
 			mtpOrder.push_back(MTP_long(setId));
 		}
 
@@ -2061,6 +2066,11 @@ void ApiWrap::saveStickerSets(
 			)).done([=](
 					const MTPmessages_StickerSetInstallResult &result,
 					mtpRequestId requestId) {
+				if (result.type()
+					== mtpc_messages_stickerSetInstallResultArchive) {
+					_session->data().stickers().applyArchivedResult(
+						result.c_messages_stickerSetInstallResultArchive());
+				}
 				stickerSetDisenabled(requestId);
 			}).fail([=](
 					const MTP::Error &error,
