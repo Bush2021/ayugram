@@ -21,5 +21,4 @@ What to know before a change:
 - With `--icf=safe_thunks` the app ends right after it starts. `--icf=safe` together with `-dead_strip` works. A wrong linker option still links and passes the signature check, so only a start shows it. One that comes from the `cmake` submodule or `Telegram/CMakeLists.txt` doesn't run **Start on macOS** by itself: put a change in `.github/cross/` into the same push.
 - `rcodesign` signs nested programs again when it signs the app. The widget helper's identifier, entitlements and flags therefore belong in the one call in `finish.sh`, each with the helper's path before the value.
 - `libraries.sh` cuts the macOS libraries down from 8 GB to under 1 GB. When the build reads something new from them, add its folder there.
-- In a part, `ci_parts.py` drops the libraries and programs that CMake lets every object wait for. Otherwise each machine compiles all shared libraries again.
 - Running all jobs of a finished run again starts without its compiler cache, because GitHub hides the artifacts of the earlier attempt.

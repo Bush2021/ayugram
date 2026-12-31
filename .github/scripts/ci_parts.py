@@ -142,7 +142,8 @@ def only_objects():
     source = Path("CMakeFiles/impl-Release.ninja").read_text()
     collected = "|".join(re.findall(r"^# Object build statements for OBJECT_LIBRARY target (\S+)$", source, re.M))
     finished = re.compile(
-        rf" (?:\S+\.a|Release/\w+|\S+_bundle\$:Release|(?:\S+/)?(?:{collected})\$:Release)(?= |$)")
+        rf" (?:\S+\.(?:a|lib)|Release[/\\]\w+(?:\.exe)?|\S+_bundle\$:Release"
+        rf"|(?:\S+[/\\])?(?:{collected})\$:Release)(?= |$)")
 
     def shortened(line):
         if not line.startswith("build ") or "_LINKER__" in line:
@@ -157,10 +158,9 @@ def only_objects():
 
 
 def build(name, targets):
-    rules = "include build-Release.ninja\n" if os.name == "nt" else only_objects()
     escaped = (re.sub(r"([$ :])", r"$\1", path) for path in targets)
     Path(f"{name}.ninja").write_text(
-        f"{rules}\nbuild {name}: phony {' '.join(escaped)}\n")
+        f"{only_objects()}\nbuild {name}: phony {' '.join(escaped)}\n")
     subprocess.run(["ninja", "-f", f"{name}.ninja", name], check=True)
 
 
