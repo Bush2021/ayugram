@@ -1,0 +1,86 @@
+name: Linux
+
+# Builds the Debug app, runs the tests and takes pictures of the app. Publishes nothing.
+
+on:
+  push:
+    branches: [dev]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/../ccache
+      # A failed build lists every compile error, not only the first.
+      KEEP_GOING: 1
+
+    steps:
+      - name: Clean up preinstalled software.
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Clone.
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # The package mirror sometimes takes 9 minutes, so this runs next to the build.
+      - name: Install test tools.
+        run: |
+          (
+            result=0
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+              xvfb xdotool imagemagick libegl1 libgl1 libopengl0 libgtk-3-0t64 || result=$?
+            echo $result > "$RUNNER_TEMP/tools.status"
+          ) > "$RUNNER_TEMP/tools.log" 2>&1 &
+
+      # The libraries of the other builds already fill the Actions cache, so this one travels as an artifact.
+      - name: Restore compiler cache.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ccache.sh restore ccache-linux
+
+      - name: Build.
+        id: build
+        run: .github/scripts/linux_build.sh
+
+      # A failed build keeps what it compiled, so its fix starts from there.
+      - name: Pack compiler cache.
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: PATH="$(echo ~/.cache/ccache-*/):$PATH" .github/scripts/ccache.sh pack
+
+      - name: Upload compiler cache.
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ccache-linux
+          path: ${{ runner.temp }}/ccache.tar
+          compression-level: 0
+          retention-days: 14
+
+      - name: Tests and pictures.
+        run: |
+          until [ -f "$RUNNER_TEMP/tools.status" ]; do sleep 2; done
+          tail -n 3 "$RUNNER_TEMP/tools.log"
+          [ "$(cat "$RUNNER_TEMP/tools.status")" = 0 ]
+          .github/scripts/linux_check.sh "$RUNNER_TEMP/check"
+
+      - name: Upload pictures.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-check
+          path: ${{ runner.temp }}/check
