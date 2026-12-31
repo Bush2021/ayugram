@@ -1,0 +1,7 @@
+#!/bin/bash
+# The build joins the architectures of a static library, and there is one here. LLVM's lipo would read
+# the bitcode that newer Rust leaves in it.
+if [ $# = 4 ] && [ "$1" = -create ] && [ "$3" = -output ]; then
+	exec cp "$2" "$4"
+fi
+exec "$CROSS_TOOLS/bin/llvm-lipo" "$@"
