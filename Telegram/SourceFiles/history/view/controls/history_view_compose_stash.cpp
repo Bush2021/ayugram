@@ -26,6 +26,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace HistoryView::Controls {
 namespace {
 
@@ -46,6 +50,7 @@ void FillStashMenu(
 			menu,
 			st::defaultComposeIcons,
 			details.silentByDefault,
+			AyuSettings::ghost(&show->session()).shouldSendWithoutSound(),
 			send);
 	}
 	if (type == Type::Scheduled

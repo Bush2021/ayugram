@@ -72,6 +72,7 @@ void AddAlternateSendAction(
 	not_null<Ui::PopupMenu*> menu,
 	const style::ComposeIcons &icons,
 	std::optional<bool> silentByDefault,
+	bool ghostWithoutSound,
 	Fn<void(Api::SendOptions)> send);
 
 void AddEditCoverAction(

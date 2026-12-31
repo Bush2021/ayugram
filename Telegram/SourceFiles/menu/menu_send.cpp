@@ -728,15 +728,23 @@ void AddAlternateSendAction(
 		not_null<Ui::PopupMenu*> menu,
 		const style::ComposeIcons &icons,
 		std::optional<bool> silentByDefault,
+		bool ghostWithoutSound,
 		Fn<void(Api::SendOptions)> send) {
 	const auto defaults = Api::SendOptions{ .silent = silentByDefault };
 	const auto silent = defaults.sendSilent();
+	const auto sendsSilent = (silent != ghostWithoutSound);
 	menu->addAction(
-		silent
-			? tr::lng_shortcuts_just_send(tr::now)
-			: tr::lng_send_silent_message(tr::now),
+		!sendsSilent
+			? tr::lng_send_silent_message(tr::now)
+			: ghostWithoutSound
+			? tr::ayu_SendWithSound(tr::now)
+			: tr::lng_shortcuts_just_send(tr::now),
 		[=] { send({ .silent = !silent }); },
-		silent ? &icons.menuSend : &icons.menuMute);
+		!sendsSilent
+			? &icons.menuMute
+			: ghostWithoutSound
+			? &icons.menuUnmute
+			: &icons.menuSend);
 }
 
 namespace {
@@ -862,25 +870,12 @@ FillMenuResult FillSendMenu(
 		const auto &ghost = maybeShow
 			? AyuSettings::ghost(&maybeShow->session())
 			: AyuSettings::ghost();
-		if (ghost.shouldSendWithoutSound()) {
-			const auto silent = Api::SendOptions{
-				.silent = details.silentByDefault,
-			}.sendSilent();
-			menu->addAction(
-				(silent
-					? tr::lng_send_silent_message(tr::now)
-					: tr::ayu_SendWithSound(tr::now)),
-				[=] {
-					action({ Api::SendOptions{ .silent = !silent } }, details);
-				},
-				silent ? &icons.menuMute : &icons.menuUnmute);
-		} else {
-			AddAlternateSendAction(
-				menu,
-				icons,
-				details.silentByDefault,
-				[=](Api::SendOptions options) { action({ options }, details); });
-		}
+		AddAlternateSendAction(
+			menu,
+			icons,
+			details.silentByDefault,
+			ghost.shouldSendWithoutSound(),
+			[=](Api::SendOptions options) { action({ options }, details); });
 	}
 	if (sending && type != Type::SilentOnly) {
 		menu->addAction(
