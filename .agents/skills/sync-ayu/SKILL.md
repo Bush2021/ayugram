@@ -36,6 +36,8 @@ For each durable topic, inspect the current Ayu tree and its relevant history be
 
 Preserve the fork's current product policy unless the user explicitly changes it. Reconstruction alone does not authorize different release timing, cleanup or retention, credential lifecycle, network behavior, defaults, or user-facing semantics. Never restore an old whole file when doing so would discard newer Ayu behavior.
 
+When Ayu merged a Telegram version that `dev` already had, compare how both sides adapted the fork's features to it. For each place where Ayu's adaptation covers something ours missed, extend `sync-tg` as its last paragraph says, so the next Telegram merge catches that kind of gap.
+
 ## Submodules and history
 
 - Reconcile every forked path registered in `FORK.md` by ownership, ancestry, tree behavior, and the API expected by the new parent baseline.
