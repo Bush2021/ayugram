@@ -1,3 +1,7 @@
+Read @FORK.md for this project's fork-management rules (remotes, forked-submodule registry, ayu code surface, sync workflows).
+
+For fork-management tasks use the project skills under `.claude/skills/`: `/sync-tg`, `/sync-ayu`.
+
 # Agent Guide for AyuGram Desktop
 
 This guide defines repository-wide instructions for coding agents working with the AyuGram Desktop (Telegram Desktop fork) codebase.

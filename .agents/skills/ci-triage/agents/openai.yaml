@@ -1,0 +1,4 @@
+interface:
+  display_name: "CI Triage"
+  short_description: "Diagnose the latest failing GitHub Actions run, fix it, and push the fix"
+  default_prompt: "Use $ci-triage to diagnose the latest failing CI run, fix it, and push the fix to start new CI runs."
