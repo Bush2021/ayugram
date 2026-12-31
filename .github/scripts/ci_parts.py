@@ -2,7 +2,7 @@
 """Splits a build that must recompile a lot between several machines.
 
 ci_parts.py plan <cache artifact> <parts>     decide whether this push needs them
-ci_parts.py pch                               build the precompiled headers (Windows)
+ci_parts.py prepare                           make the whole build wait less (Windows)
 ci_parts.py build <part> <parts> [<commit>]   compile one part of the objects
 
 The commit is the one that the compiler cache comes from. Every machine works
@@ -141,10 +141,8 @@ def ninja(*arguments):
 
 def objects():
     target = "all" if os.name == "nt" else "Telegram"
-    paths = set(output(*ninja("-t", "inputs", target)).splitlines())
-    paths = sorted(path for path in paths if path.endswith((".obj", ".o")))
-    headers = [path for path in paths if "cmake_pch." in path]
-    return headers, [path for path in paths if path not in set(headers)]
+    paths = output(*ninja("-t", "inputs", target)).splitlines()
+    return sorted({path for path in paths if path.endswith((".obj", ".o")) and "cmake_pch." not in path})
 
 
 def share(paths, part, parts, recompiled, costs):
@@ -165,12 +163,11 @@ def share(paths, part, parts, recompiled, costs):
     return mine
 
 
-def only_objects():
-    """The rules of a Ninja build, changed so that a part compiles its own objects and little else.
+def waiting_less(source):
+    """The rules of a Ninja build, changed so that no object waits for libraries and programs it doesn't need.
 
     CMake lets each object wait for the libraries and programs of its target. Only what they generate matters.
     """
-    source = Path("CMakeFiles/impl-Release.ninja").read_text()
     collected = "|".join(re.findall(r"^# Object build statements for OBJECT_LIBRARY target (\S+)$", source, re.M))
     finished = re.compile(
         rf" (?:\S+\.(?:a|lib)|Release[/\\]\w+(?:\.exe)?|\S+_bundle\$:Release"
@@ -179,11 +176,16 @@ def only_objects():
     def shortened(line):
         if not line.startswith("build ") or "_LINKER__" in line:
             return line
-        # What a command reads itself stays: the hash of the widget helper is compiled into the app.
-        kept, order, waited = line.partition(" || ") if ": CUSTOM_COMMAND" in line else ("", "", line)
+        # What a command or target needs itself stays: the hash of the widget helper is compiled into the app.
+        kept, order, waited = line.partition(" ||")
         return kept + order + finished.sub("", waited)
 
-    Path("CMakeFiles/ci_part.ninja").write_text("\n".join(map(shortened, source.split("\n"))))
+    return "\n".join(map(shortened, source.split("\n")))
+
+
+def only_objects():
+    source = Path("CMakeFiles/impl-Release.ninja").read_text()
+    Path("CMakeFiles/ci_part.ninja").write_text(waiting_less(source))
     return Path("build-Release.ninja").read_text().replace(
         "include CMakeFiles/impl-Release.ninja", "include CMakeFiles/ci_part.ninja")
 
@@ -195,32 +197,44 @@ def build(name, targets):
     subprocess.run(["ninja", "-f", f"{name}.ninja", name], check=True)
 
 
-def precompiled_headers():
-    headers, _ = objects()
-    build("ci_pch", headers)
-    # WHY: MSVC never writes the same .pch twice, so ccache gets a checksum of
-    # what went into it. Otherwise no machine could use another one's objects,
-    # and every compilation would hash hundreds of megabytes.
-    known = {}
-    for path in headers:
-        listed = output(*ninja("-t", "deps", path)).splitlines()[1:]
-        inputs = sorted({line.strip() for line in listed if line.strip()})
-        if not inputs:
-            sys.exit(f"No dependencies recorded for {path}.")
-        total = hashlib.sha256(output(*ninja("-t", "commands", "-s", path)).encode())
-        for name in inputs:
-            if name not in known:
-                known[name] = hashlib.sha256(Path(name).read_bytes()).hexdigest()
-            total.update(f"{name}\0{known[name]}\n".encode())
-        (pch,) = Path(path).parent.glob("*.pch")
-        Path(f"{pch}.sum").write_text(total.hexdigest())
-        print(f"{pch}: {len(inputs)} files, {total.hexdigest()}")
+def prepare():
+    """Changes the Ninja build: objects wait less, and this script compiles the precompiled headers."""
+    path = Path("CMakeFiles/impl-Release.ninja")
+    launcher = f"{sys.executable} {Path(__file__).resolve()} compile".replace("$", "$$")
+    changed, count = re.subn(
+        r"^build \S+cmake_pch\.cxx\.obj:.*\n(?:  .*\n)*?  LAUNCHER = ", lambda found: f"{found[0]}{launcher} ",
+        waiting_less(path.read_text()), flags=re.M)
+    path.write_text(changed)
+    print(f"{count} precompiled headers get a checksum.")
+
+
+def compile_header(command):
+    """Compiles a precompiled header and writes a checksum of what went into it next to it.
+
+    WHY: MSVC never writes the same .pch twice, so ccache reads this instead. Otherwise no machine could use
+    another one's objects, and every compilation would hash hundreds of megabytes.
+    """
+    result = subprocess.run(command, stdout=subprocess.PIPE)
+    sys.stdout.buffer.write(result.stdout)
+    if result.returncode:
+        sys.exit(result.returncode)
+    included = re.findall(rb"^Note: including file: *(.+?)\r?$", result.stdout, re.M)
+    if not included:
+        sys.exit("The compiler named no included files.")
+    total = hashlib.sha256("\0".join(command).encode())
+    for name in sorted({os.path.normpath(os.fsdecode(name)) for name in included}):
+        total.update(f"\0{name}\0{hashlib.sha256(Path(name).read_bytes()).hexdigest()}".encode())
+    (pch,) = (argument[3:] for argument in command if argument.startswith("/Fp"))
+    Path(f"{pch}.sum").write_text(total.hexdigest())
 
 
 def main():
     command, *arguments = sys.argv[1:]
     if command == "plan":
         plan(arguments[0], int(arguments[1]))
+        return
+    if command == "compile":
+        compile_header(arguments)
         return
     known = set(), {}
     if len(arguments) > 2:
@@ -229,11 +243,11 @@ def main():
         except subprocess.CalledProcessError as error:
             print(f"::warning::This machine shares out the objects by number only: {error}")
     os.chdir("out")
-    if command == "pch":
-        precompiled_headers()
+    if command == "prepare":
+        prepare()
     elif command == "build":
         part, parts = map(int, arguments[:2])
-        build("ci_part", share(objects()[1], part, parts, *known))
+        build("ci_part", share(objects(), part, parts, *known))
     else:
         sys.exit(__doc__)
 

@@ -11,22 +11,30 @@ set -euo pipefail
 
 version=4.14.4
 
-# The tar of both systems unpacks zip files. On Windows, bash finds another one first.
+# On Windows, bash finds a tar first that takes the drive in a path for a server.
 tar=tar
+python=python3
 if [ "$RUNNER_OS" = Windows ]; then
 	tar="$(cygpath "$SYSTEMROOT")/System32/tar.exe"
+	python=python
 fi
-unzip=("$tar" -xf)
-if [ "$RUNNER_OS" = Linux ]; then
-	unzip=(unzip -qo)
-fi
+
+# Unpacks the archive in a downloaded artifact without writing it to the disk first.
+unpack() {
+	"$python" - "$@" <<-'END'
+		import sys, tarfile, zipfile
+		with zipfile.ZipFile(sys.argv[1]) as artifact, artifact.open(artifact.namelist()[0]) as archive:
+		    with tarfile.open(fileobj=archive, mode="r|", bufsize=1 << 20) as files:
+		        files.extractall(sys.argv[2], filter="fully_trusted")
+	END
+}
 
 # The numbers of the language keys, without which a new key renumbers the ones after it.
 generated="$(cd "$(dirname "$0")/../.." && pwd)/out/Telegram/gen"
 
-# Downloads an artifact. On Linux eight pieces come at once, which is about three times as fast.
+# Downloads an artifact. Eight pieces come at once, which is about three times as fast.
 download() {
-	if [ "$RUNNER_OS" != Linux ] || ! pieces "$@"; then
+	if ! pieces "$@"; then
 		gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" > "$2"
 	fi
 }
@@ -76,8 +84,7 @@ restore)
 	fi
 	cd "$RUNNER_TEMP"
 	if ! download "$id" ccache-restore.zip \
-		|| ! "${unzip[@]}" ccache-restore.zip \
-		|| ! "$tar" -xf ccache.tar -C "$CCACHE_DIR"; then
+		|| ! unpack ccache-restore.zip "$CCACHE_DIR"; then
 		echo "::warning::The compiler cache could not be restored: everything is compiled."
 		rm -rf "$CCACHE_DIR"
 		mkdir -p "$CCACHE_DIR"
@@ -86,7 +93,7 @@ restore)
 		mkdir -p "$generated"
 		cp "$CCACHE_DIR"/lang/* "$generated/"
 	fi
-	rm -f ccache-restore.zip ccache.tar
+	rm -f ccache-restore.zip
 	;;
 parts)
 	# Each machine uploads ccache-part-<number>. One that failed or still waits in the queue is not waited for.
@@ -103,8 +110,7 @@ parts)
 		for part in $left; do
 			id="$(awk -v name="ccache-part-$part" '$1 == name { print $2 }' <<< "$found" | tail -1)"
 			if [ -n "$id" ] \
-				&& download "$id" part.zip \
-				&& "${unzip[@]}" part.zip && "$tar" -xf ccache-part.tar -C "$parts"; then
+				&& download "$id" part.zip && unpack part.zip "$parts"; then
 				echo "$(date +%T) Part $part is here."
 			else
 				waiting="$waiting $part"
@@ -117,7 +123,7 @@ parts)
 		fi
 		[ -z "$left" ] || sleep 10
 	done
-	rm -f part.zip ccache-part.tar
+	rm -f part.zip
 	;;
 pack)
 	# WHY: at its size limit ccache empties one directory after another, and what

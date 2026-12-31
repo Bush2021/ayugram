@@ -56,7 +56,7 @@ jobs:
         if: ${{ !inputs.only_libs }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/ci_parts.py plan ccache-windows-x64 12
+        run: python3 .github/scripts/ci_parts.py plan ccache-win-x64 12
 
   windows:
     name: Windows
@@ -73,8 +73,6 @@ jobs:
         generator: ["Ninja Multi-Config"]
 
     env: &env
-      UPLOAD_ARTIFACT: "true"
-      ONLY_CACHE: ${{ inputs.only_libs && 'true' || 'false' }}
       CACHE_KEY: ${{ needs.plan.outputs.key }}
       CCACHE_DIR: ${{ github.workspace }}\ccache
       CCACHE_DEPEND: "true"
@@ -129,12 +127,68 @@ jobs:
         shell: bash
         run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> $GITHUB_ENV
 
+      - &third-party
+        name: ThirdParty cache.
+        id: cache-third-party
+        background: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-third-party-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-third-party-
+
+      - &libraries-cache
+        name: Libraries cache.
+        id: cache-libs
+        background: true
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.LibrariesPath }}\*
+            !${{ env.LibrariesPath }}\cache_keys
+            !${{ env.LibrariesPath }}\[qQ]t[_-]*
+            ${{ env.LibrariesPath }}\cache_keys\*
+            !${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
+          key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-libs-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-libs-
+
+      - &qt
+        name: Qt cache.
+        id: cache-qt
+        background: true
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.LibrariesPath }}\[qQ]t[_-]*
+            ${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
+          key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-qt-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-qt-
+
       - &clone
         name: Clone.
         uses: actions/checkout@v7
         with:
-          submodules: recursive
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+
+      - &submodules
+        name: Submodules.
+        id: submodules
+        background: true
+        run: python "%TBUILD%\%REPO_NAME%\.github\scripts\submodules.py" "%TBUILD%\%REPO_NAME%"
+
+      - &ccache
+        name: Install ccache.
+        shell: bash
+        run: bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" install
+
+      - &restore
+        name: Restore compiler cache.
+        id: ccache
+        background: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" restore ccache-win-${{ matrix.arch }}
 
       - &setup
         name: First set up.
@@ -178,50 +232,6 @@ jobs:
           nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
           nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
 
-      - &third-party
-        name: ThirdParty cache.
-        id: cache-third-party
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ env.TBUILD }}\ThirdParty
-          key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-third-party-${{ env.CACHE_KEY }}
-          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-third-party-
-
-      - &libraries-cache
-        name: Libraries cache.
-        id: cache-libs
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ${{ env.LibrariesPath }}\*
-            !${{ env.LibrariesPath }}\cache_keys
-            !${{ env.LibrariesPath }}\[qQ]t[_-]*
-            ${{ env.LibrariesPath }}\cache_keys\*
-            !${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
-          key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-libs-${{ env.CACHE_KEY }}
-          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-libs-
-
-      - &qt
-        name: Qt cache.
-        id: cache-qt
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ${{ env.LibrariesPath }}\[qQ]t[_-]*
-            ${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
-          key: ${{ runner.OS }}-${{ matrix.arch }}-workspace-qt-${{ env.CACHE_KEY }}
-          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-workspace-qt-
-
-      - &build_libraries
-        name: Libraries.
-        env:
-          GYP_MSVS_OVERRIDE_PATH: 'C:\Program Files\Microsoft Visual Studio\18\Enterprise\'
-          GYP_MSVS_VERSION: 2026
-        run: |
-          set CARGO_INCREMENTAL=0
-          cd %TBUILD%
-          %REPO_NAME%\Telegram\build\prepare\win.bat silent skip-debug
-
       - &configuration
         name: Read configuration matrix.
         shell: bash
@@ -259,8 +269,44 @@ jobs:
 
           echo "ARTIFACT_NAME=$ARTIFACT_NAME" >> $GITHUB_ENV
 
+      - &pagefile
+        name: Configure pagefile.
+        uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 16GB
+          maximum-size: 32GB
+          disk-root: "D:"
+
+      - &number
+        name: Build number.
+        id: build_number
+        shell: bash
+        run: |
+          cd "$TBUILD/$REPO_NAME"
+          number="$(git log -1 --format=%ct)"
+          version="$(awk '$1 == "AppVersion" { print $2 }' Telegram/build/version)"
+          echo "AYU_BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+          echo "AYU_APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - &sources
+        name: Wait for the submodules and libraries.
+        wait: [submodules, cache-third-party, cache-libs, cache-qt]
+
+      - &build_libraries
+        name: Libraries.
+        env:
+          GYP_MSVS_OVERRIDE_PATH: 'C:\Program Files\Microsoft Visual Studio\18\Enterprise\'
+          GYP_MSVS_VERSION: 2026
+        run: |
+          set CARGO_INCREMENTAL=0
+          cd %TBUILD%
+          %REPO_NAME%\Telegram\build\prepare\win.bat silent skip-debug
+
       - &prune
         name: Free up some disk space.
+        if: steps.cache-third-party.outputs.cache-hit != 'true' || steps.cache-libs.outputs.cache-hit != 'true' || steps.cache-qt.outputs.cache-hit != 'true'
         shell: bash
         run: bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
 
@@ -295,43 +341,9 @@ jobs:
             ${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
           key: ${{ steps.cache-qt.outputs.cache-primary-key }}
 
-      - &pagefile
-        name: Configure pagefile.
-        if: env.ONLY_CACHE == 'false'
-        uses: al-cheb/configure-pagefile-action@v1.5
-        with:
-          minimum-size: 16GB
-          maximum-size: 32GB
-          disk-root: "D:"
-
-      - &restore
-        name: Restore compiler cache.
-        id: ccache
-        if: env.ONLY_CACHE == 'false'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" install
-          bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" restore ccache-windows-${{ matrix.arch }}
-
-      - &number
-        name: Build number.
-        id: build_number
-        if: env.ONLY_CACHE == 'false'
-        shell: bash
-        run: |
-          cd "$TBUILD/$REPO_NAME"
-          number="$(git log -1 --format=%ct)"
-          version="$(awk '$1 == "AppVersion" { print $2 }' Telegram/build/version)"
-          echo "AYU_BUILD_NUMBER=$number" >> "$GITHUB_ENV"
-          echo "AYU_APP_VERSION=$version" >> "$GITHUB_ENV"
-          echo "number=$number" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
       - &configure
         name: Configure.
-        if: env.ONLY_CACHE == 'false'
+        id: configure
         run: |
           cd %TBUILD%\%REPO_NAME%\Telegram
 
@@ -354,12 +366,15 @@ jobs:
           -D CMAKE_CXX_COMPILER_LAUNCHER=ccache ^
           %TDESKTOP_BUILD_DEFINE%
 
-      - &pch
-        name: Precompiled headers.
-        if: env.ONLY_CACHE == 'false'
+      - &cache
+        name: Wait for the compiler cache.
+        wait: ccache
+
+      - &prepare
+        name: Shorten the build.
         run: |
           cd %TBUILD%\%REPO_NAME%
-          python .github\scripts\ci_parts.py pch
+          python .github\scripts\ci_parts.py prepare
 
       - name: Compile the first part.
         if: needs.plan.outputs.count > 0
@@ -377,39 +392,38 @@ jobs:
           echo "CCACHE_REMOTE_STORAGE=file:///$(cygpath -m "$RUNNER_TEMP")/ccache-parts" >> "$GITHUB_ENV"
 
       - name: Telegram Desktop build.
-        if: env.ONLY_CACHE == 'false'
         run: |
           cd %TBUILD%\%REPO_NAME%
           cmake --build out --config Release --parallel
 
+      # Compressing the update takes the longest, so the rest runs beside it.
       # A failed build keeps what it compiled, so its fix starts from there.
       - name: Pack compiler cache.
         id: pack-ccache
-        if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
+        background: true
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' && steps.configure.outcome == 'success' }}
         shell: bash
         run: bash "$TBUILD/$REPO_NAME/.github/scripts/ccache.sh" pack
 
-      - uses: actions/upload-artifact@v7
-        name: Upload compiler cache.
-        if: ${{ !cancelled() && steps.pack-ccache.outcome == 'success' }}
-        with:
-          name: ccache-windows-${{ matrix.arch }}
-          path: ${{ runner.temp }}/ccache.tar
-          compression-level: 0
-          retention-days: 14
-
       - name: Move artifact.
-        if: env.ONLY_CACHE == 'false' && ((env.UPLOAD_ARTIFACT == 'true') || (github.ref == 'refs/heads/nightly'))
         run: |
           set OUT=%TBUILD%\%REPO_NAME%\out\Release
           mkdir artifact
-          move %OUT%\AyuGram.exe artifact/
+          move %OUT%\AyuGram.exe artifact/ || exit /b 1
           move %OUT%\Updater.exe artifact/
           xcopy %OUT%\modules artifact\modules\ /E /I /Y
 
+      - uses: actions/upload-artifact@v7
+        name: Upload artifact.
+        background: true
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: artifact\
+
       - name: Pack update.
         id: pack
-        if: env.ONLY_CACHE == 'false' && github.ref == 'refs/heads/dev'
+        background: true
+        if: github.ref == 'refs/heads/dev'
         shell: bash
         env:
           SIGNING_KEY: ${{ secrets.AYU_UPDATE_SIGNING_KEY }}
@@ -422,7 +436,9 @@ jobs:
           key="$RUNNER_TEMP/update-signing.pem"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
-          cd artifact
+          # The upload reads the other folder meanwhile.
+          cp -r artifact packing
+          cd packing
           "$TBUILD/$REPO_NAME/out/Release/Packer.exe" \
             -version "$AYU_APP_VERSION" \
             -path AyuGram.exe -path Updater.exe -path modules \
@@ -434,12 +450,21 @@ jobs:
           mv td-update-* ../update/
           echo "packed=true" >> "$GITHUB_OUTPUT"
 
+      - name: Wait for the packed compiler cache.
+        wait: pack-ccache
+
       - uses: actions/upload-artifact@v7
-        name: Upload artifact.
-        if: env.ONLY_CACHE == 'false' && ((env.UPLOAD_ARTIFACT == 'true') || (github.ref == 'refs/heads/nightly'))
+        name: Upload compiler cache.
+        background: true
+        if: ${{ !cancelled() && steps.pack-ccache.outcome == 'success' }}
         with:
-          name: ${{ env.ARTIFACT_NAME }}
-          path: artifact\
+          name: ccache-win-${{ matrix.arch }}
+          path: ${{ runner.temp }}/ccache.tar
+          compression-level: 0
+          retention-days: 14
+
+      - name: Wait for the update and the uploads.
+        wait-all:
 
       - uses: actions/upload-artifact@v7
         name: Upload update.
@@ -475,7 +500,15 @@ jobs:
 
       - *repository
 
+      - *third-party
+
+      - *libraries-cache
+
+      - *qt
+
       - *clone
+
+      - *submodules
 
       - *setup
 
@@ -483,11 +516,7 @@ jobs:
 
       - *nuget
 
-      - *third-party
-
-      - *libraries-cache
-
-      - *qt
+      - *sources
 
       - *build_libraries
 
@@ -526,7 +555,19 @@ jobs:
 
       - *repository
 
+      - *third-party
+
+      - *libraries-cache
+
+      - *qt
+
       - *clone
+
+      - *submodules
+
+      - *ccache
+
+      - *restore
 
       - *setup
 
@@ -534,29 +575,23 @@ jobs:
 
       - *nuget
 
-      - *third-party
+      - *configuration
 
-      - *libraries-cache
+      - *pagefile
 
-      - *qt
+      - *number
+
+      - *sources
 
       - name: Leave building libraries to the main job.
         if: steps.cache-third-party.outputs.cache-hit != 'true' || steps.cache-libs.outputs.cache-hit != 'true' || steps.cache-qt.outputs.cache-hit != 'true'
         run: exit 1
 
-      - *configuration
-
-      - *prune
-
-      - *pagefile
-
-      - *restore
-
-      - *number
-
       - *configure
 
-      - *pch
+      - *cache
+
+      - *prepare
 
       - name: Compile this part.
         run: |
@@ -570,6 +605,8 @@ jobs:
           ccache --show-stats
           cd "$RUNNER_TEMP"
           mkdir -p ccache-part
+          # The main job compiles the precompiled headers itself.
+          find ccache-part -type f -size +30M -print -delete
           tar -cf ccache-part.tar -C ccache-part .
           ls -l ccache-part.tar
 
