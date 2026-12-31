@@ -473,6 +473,20 @@ jobs:
           name: update-win64
           path: update\
 
+      - name: Trial.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          cd %TBUILD%\%REPO_NAME%
+          python .github\scripts\trial.py
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: trial-log
+          path: |
+            ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out\.ninja_log
+
     outputs:
       number: ${{ steps.build_number.outputs.number }}
       version: ${{ steps.build_number.outputs.version }}
