@@ -4181,7 +4181,9 @@ void ChatWidget::finishSending(const Api::SendOptions &options) {
 	}
 	//if (_previewData && _previewData->pendingTill) previewCancel();
 	doSetInnerFocus();
-	if (!options.scheduled && !_inner->sendingLandingAtBottom()) {
+	if ((!options.scheduled
+		|| AyuSettings::ghost(&session()).isUseScheduledMessages())
+		&& !_inner->sendingLandingAtBottom()) {
 		showAtEnd();
 	}
 	refreshTopBarActiveChat();
