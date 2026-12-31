@@ -25,6 +25,7 @@ jobs:
     outputs:
       count: ${{ steps.plan.outputs.count }}
       parts: ${{ steps.plan.outputs.parts }}
+      commit: ${{ steps.plan.outputs.commit }}
       key: ${{ steps.libraries.outputs.key }}
       libraries: ${{ steps.libraries.outputs.found }}
     steps:
@@ -364,7 +365,7 @@ jobs:
         if: needs.plan.outputs.count > 0
         run: |
           cd %TBUILD%\%REPO_NAME%
-          python .github\scripts\ci_parts.py build 0 ${{ needs.plan.outputs.count }}
+          python .github\scripts\ci_parts.py build 0 ${{ needs.plan.outputs.count }} ${{ needs.plan.outputs.commit }}
 
       - name: Take in the other parts.
         if: needs.plan.outputs.count > 0
@@ -561,7 +562,7 @@ jobs:
         run: |
           cd %TBUILD%\%REPO_NAME%
           set "CCACHE_REMOTE_STORAGE=file:///%RUNNER_TEMP:\=/%/ccache-part"
-          python .github\scripts\ci_parts.py build ${{ matrix.part }} ${{ needs.plan.outputs.count }}
+          python .github\scripts\ci_parts.py build ${{ matrix.part }} ${{ needs.plan.outputs.count }} ${{ needs.plan.outputs.commit }}
 
       - name: Pack this part.
         shell: bash

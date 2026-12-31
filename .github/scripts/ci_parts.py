@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Splits a build that must recompile a lot between several machines.
 
-ci_parts.py plan <cache artifact> <parts>   decide whether this push needs them
-ci_parts.py pch                             build the precompiled headers (Windows)
-ci_parts.py build <part> <parts>            compile one part of the objects
+ci_parts.py plan <cache artifact> <parts>     decide whether this push needs them
+ci_parts.py pch                               build the precompiled headers (Windows)
+ci_parts.py build <part> <parts> [<commit>]   compile one part of the objects
+
+The commit is the one that the compiler cache comes from. Every machine works
+out from it which files recompile, and shares those out in the same way.
 
 Every part fills a ccache of its own. The main job compiles part 0, takes in
 the others and then runs the whole build, so a wrong plan or a lost part costs
@@ -24,7 +27,7 @@ WORTH_SPLITTING = 150
 
 
 def output(*command):
-    return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout
+    return subprocess.run(command, check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
 
 
 def cached_commit(artifact):
@@ -44,7 +47,7 @@ def language_keys(commit):
     path = "Telegram/Resources/langs/lang.strings"
     declared = re.compile(r'^"([a-z0-9_]+)(?:#[a-z]+)?" = "(.*)";', re.M)
     versions = []
-    for text in output("git", "show", f"{commit}:{path}"), Path(path).read_text():
+    for text in output("git", "show", f"{commit}:{path}"), Path(path).read_text("utf-8"):
         found = defaultdict(set)
         for key, value in declared.findall(text):
             found[key].update(re.findall(r"\{([a-z0-9_]+)\}", value))
@@ -54,8 +57,10 @@ def language_keys(commit):
     return keys, bool(set().union(*now.values()) - set().union(*before.values()))
 
 
-def affected(changed, commit):
-    """The number of source files to recompile, by their #include lines."""
+def affected(commit):
+    """The source files to recompile since a commit, by their #include lines, and what each file costs to compile."""
+    subprocess.run(["git", "fetch", "-q", "--no-recurse-submodules", "--depth=1", "origin", commit], check=True)
+    changed = output("git", "diff", "--name-only", commit, "HEAD").splitlines()
     include = re.compile(r'^\s*#\s*(?:include|import)\s*[<"]([^>"]+)[>"]', re.M)
     texts = {
         path.as_posix(): path.read_text(errors="ignore")
@@ -76,17 +81,25 @@ def affected(changed, commit):
                     if candidate in files:
                         includers[candidate].add(path)
                         break
+    # CMake adds the precompiled header of a target. Its file under Telegram/cmake lists the sources.
+    for path in Path("Telegram/cmake").glob("*.cmake"):
+        named = {f"{SOURCES}/{name}" for name in re.findall(r"\w[\w/]*\.(?:cpp|mm|h)\b", path.read_text())}
+        for header in named:
+            if header.endswith("_pch.h"):
+                includers[header].update(name for name in named & files.keys() if not name.endswith(".h"))
     units = {path for path in files if not path.endswith(".h")}
+    # Measured in CI: the time grows with the #include lines, and a file with few of them still takes a while.
+    costs = {path: 10 + len(files[path]) for path in units}
     # The workflow holds the compiler flags and the settings of ccache. For macOS, .github/cross/ does too.
     workflow = re.sub("@.*", "", os.environ["GITHUB_WORKFLOW_REF"]).split("/", 2)[2]
-    if workflow in changed or (
+    if workflow in changed or "Telegram/build/qt_version.py" in changed or (
             workflow.endswith("/mac.yml") and any(path.startswith(".github/cross/") for path in changed)):
-        return len(units)
+        return units, costs
     queue = []
     for path in changed:
         submodule = os.path.isdir(path) and not os.path.islink(path)
         if submodule and not path.startswith("Telegram/ThirdParty/"):
-            return len(units)  # A submodule: its headers are everywhere.
+            return units, costs  # A submodule: its headers are everywhere.
         name = os.path.basename(path)
         if name.endswith(".style"):
             queue.append(f"styles/style_{name[:-6]}.h")
@@ -104,14 +117,13 @@ def affected(changed, commit):
         for path in includers[queue.pop()] - seen:
             seen.add(path)
             queue.append(path)
-    return len(units if f"{SOURCES}/stdafx.h" in seen else units & seen)
+    return units if f"{SOURCES}/stdafx.h" in seen else units & seen, costs
 
 
 def plan(artifact, parts):
     commit = cached_commit(artifact)
     if commit:
-        subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", commit], check=True)
-        count = affected(output("git", "diff", "--name-only", commit, "HEAD").splitlines(), commit)
+        count = len(affected(commit)[0])
         print(f"About {count} source files to compile since {commit[:8]}.")
     else:
         count = sys.maxsize
@@ -120,6 +132,7 @@ def plan(artifact, parts):
     with open(os.environ["GITHUB_OUTPUT"], "a") as result:
         print(f"count={used}", file=result)
         print(f"parts={json.dumps(list(range(1, used)))}", file=result)
+        print(f"commit={commit or ''}", file=result)
 
 
 def ninja(*arguments):
@@ -132,6 +145,24 @@ def objects():
     paths = sorted(path for path in paths if path.endswith((".obj", ".o")))
     headers = [path for path in paths if "cmake_pch." in path]
     return headers, [path for path in paths if path not in set(headers)]
+
+
+def share(paths, part, parts, recompiled, costs):
+    """The objects of one part: about as much to compile as every other part has, and as many from the cache."""
+    groups = [], []
+    for path in sorted(paths):
+        source = re.search(r"/(SourceFiles/.+)\.(?:o|obj)$", path.replace("\\", "/"))
+        source = source and f"Telegram/{source[1]}"
+        groups[source not in recompiled].append((costs.get(source, 10), path))
+    mine = []
+    for group in groups:
+        load = [0] * parts
+        for cost, path in sorted(group, key=lambda entry: -entry[0]):
+            least = load.index(min(load))
+            load[least] += cost
+            if least == part:
+                mine.append(path)
+    return mine
 
 
 def only_objects():
@@ -191,12 +222,18 @@ def main():
     if command == "plan":
         plan(arguments[0], int(arguments[1]))
         return
+    known = set(), {}
+    if len(arguments) > 2:
+        try:
+            known = affected(arguments[2])
+        except subprocess.CalledProcessError as error:
+            print(f"::warning::This machine shares out the objects by number only: {error}")
     os.chdir("out")
     if command == "pch":
         precompiled_headers()
     elif command == "build":
-        part, parts = map(int, arguments)
-        build("ci_part", objects()[1][part::parts])
+        part, parts = map(int, arguments[:2])
+        build("ci_part", share(objects()[1], part, parts, *known))
     else:
         sys.exit(__doc__)
 

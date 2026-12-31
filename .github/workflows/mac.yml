@@ -25,6 +25,7 @@ jobs:
     outputs:
       count: ${{ steps.plan.outputs.count }}
       parts: ${{ steps.plan.outputs.parts }}
+      commit: ${{ steps.plan.outputs.commit }}
       icons: ${{ steps.icons.outputs.cache-hit }}
       libraries: ${{ steps.cut.outputs.cache-hit == 'true' || steps.libraries.outputs.cache-hit == 'true' }}
       started: ${{ steps.started.outputs.cache-hit }}
@@ -366,7 +367,7 @@ jobs:
 
       - name: Compile the first part.
         if: needs.plan.outputs.count > 0
-        run: cd "$REPO_NAME" && python3 .github/scripts/ci_parts.py build 0 ${{ needs.plan.outputs.count }}
+        run: cd "$REPO_NAME" && python3 .github/scripts/ci_parts.py build 0 ${{ needs.plan.outputs.count }} ${{ needs.plan.outputs.commit }}
 
       - name: Take in the other parts.
         if: needs.plan.outputs.count > 0
@@ -486,7 +487,7 @@ jobs:
       - name: Compile this part.
         run: |
           echo "remote_storage = file://$RUNNER_TEMP/ccache-part" >> "$CCACHE_DIR/ccache.conf"
-          cd "$REPO_NAME" && python3 .github/scripts/ci_parts.py build ${{ matrix.part }} ${{ needs.plan.outputs.count }}
+          cd "$REPO_NAME" && python3 .github/scripts/ci_parts.py build ${{ matrix.part }} ${{ needs.plan.outputs.count }} ${{ needs.plan.outputs.commit }}
 
       - name: Pack this part.
         if: ${{ !cancelled() }}
