@@ -1609,8 +1609,6 @@ void DeleteChatBox(
 
 	const auto userpicPeer = peer->userpicPaintingPeer();
 	const auto maybeUser = peer->asUser();
-	const auto isSecretChat = peer->isSecretChat();
-	const auto privateLike = maybeUser || isSecretChat;
 	const auto isBot = maybeUser && maybeUser->isBot();
 
 	Ui::AddSkip(container);
@@ -1631,7 +1629,7 @@ void DeleteChatBox(
 			container,
 			peer->isSelf()
 				? tr::lng_saved_messages(tr::bold)
-				: privateLike
+				: maybeUser
 				? tr::lng_profile_delete_conversation(tr::bold)
 				: rpl::single(
 					tr::bold(userpicPeer->name())
@@ -1646,10 +1644,6 @@ void DeleteChatBox(
 			container,
 			peer->isSelf()
 				? tr::lng_sure_delete_saved_messages()
-				: isSecretChat
-				? tr::ayu_SecretChatDeleteConfirm(
-					lt_user,
-					rpl::single(peer->name()))
 				: maybeUser
 				? tr::lng_sure_delete_history(
 					lt_contact,
@@ -1660,7 +1654,7 @@ void DeleteChatBox(
 			st::boxLabel));
 
 	const auto maybeCheckbox = [&]() -> Ui::Checkbox* {
-		if (isSecretChat || !CanDeleteChatForEveryone(peer)) {
+		if (!CanDeleteChatForEveryone(peer)) {
 			return nullptr;
 		}
 		Ui::AddSkip(container);
@@ -1720,7 +1714,7 @@ void DeleteChatBox(
 
 	Ui::AddSkip(container);
 
-	auto buttonText = privateLike
+	auto buttonText = maybeUser
 		? tr::lng_box_delete()
 		: !maybeCheckbox
 		? tr::lng_box_leave()
@@ -1750,8 +1744,7 @@ void DeleteChatBox(
 	};
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
 	box->addButton(std::move(buttonText), [=] {
-		const auto revoke = isSecretChat
-			|| (maybeCheckbox && maybeCheckbox->checked());
+		const auto revoke = maybeCheckbox && maybeCheckbox->checked();
 		const auto stopBot = maybeBotCheckbox && maybeBotCheckbox->checked();
 		const auto removeFromChats = maybeChatsFiltersCheckbox
 			&& maybeChatsFiltersCheckbox->checked();

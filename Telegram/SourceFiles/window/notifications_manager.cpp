@@ -1370,11 +1370,10 @@ void System::playSound(
 Manager::DisplayOptions Manager::getNotificationOptions(
 		HistoryItem *item,
 		Data::ItemNotificationType type) const {
-	const auto peer = item ? item->history()->peer.get() : nullptr;
 	const auto hideEverything = Core::App().passcodeLocked()
-		|| forceHideDetails()
-		|| (peer && peer->isSecretChat()); // AyuGram: ayu/secret.
+		|| forceHideDetails();
 	const auto view = Core::App().settings().notifyView();
+	const auto peer = item ? item->history()->peer.get() : nullptr;
 	const auto topic = item ? item->topic() : nullptr;
 
 	auto result = DisplayOptions();

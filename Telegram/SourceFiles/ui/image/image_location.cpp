@@ -220,7 +220,7 @@ MTPInputFileLocation StorageFileLocation::tl(UserId self) const {
 			MTP_bytes(_fileReference));
 
 	case Type::Encrypted:
-		return MTP_inputEncryptedFileLocation(
+		return MTP_inputSecureFileLocation(
 			MTP_long(_id),
 			MTP_long(_accessHash));
 

@@ -126,7 +126,6 @@ run_app() {
 for name in \
 	test_stories_content \
 	test_bot_menu_hold \
-	test_ayu_secret \
 	test_ayu_markdown_copy \
 	test_calls_broadcast \
 	test_export_formats \

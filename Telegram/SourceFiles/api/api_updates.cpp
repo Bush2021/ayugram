@@ -88,7 +88,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_worker.h"
-#include "ayu/secret/secret_chats.h"
 
 
 namespace Api {
@@ -604,12 +603,9 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 			d.vnew_messages(),
 			d.vother_updates(),
 			d.vtopics());
-		// AyuGram: ayu/secret chats.
-		session().ayuSecret().applyDifference(d.vnew_encrypted_messages());
 
 		const auto &s = d.vintermediate_state().c_updates_state();
 		setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
-		session().ayuSecret().applyQts(s.vqts().v); // AyuGram: ayu/secret.
 
 		_ptsWaiter.setRequesting(false);
 
@@ -626,13 +622,8 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 			d.vnew_messages(),
 			d.vother_updates(),
 			d.vtopics());
-		// AyuGram: ayu/secret chats.
-		session().ayuSecret().applyDifference(d.vnew_encrypted_messages());
 
 		stateDone(d.vstate());
-		// AyuGram: ayu/secret chats.
-		session().ayuSecret().applyQts(
-			d.vstate().c_updates_state().vqts().v);
 	} break;
 	case mtpc_updates_differenceTooLong: {
 		LOG(("API Error: updates.differenceTooLong is not supported by Telegram Desktop!"));
@@ -2490,27 +2481,15 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateNewEncryptedMessage: {
-		const auto &d = update.c_updateNewEncryptedMessage();
-		const auto qts = d.vqts().v;
-		if (_updatesQts >= 0 && qts > _updatesQts + 1) {
-			// AyuGram: never ack past a qts gap, refetch it instead.
-			getDifference();
-			break;
-		}
-		session().ayuSecret().apply(update); // AyuGram: ayu/secret chats.
-		setState(0, 0, qts, 0);
 	} break;
 
 	case mtpc_updateEncryptedChatTyping: {
-		session().ayuSecret().apply(update); // AyuGram: ayu/secret chats.
 	} break;
 
 	case mtpc_updateEncryption: {
-		session().ayuSecret().apply(update); // AyuGram: ayu/secret chats.
 	} break;
 
 	case mtpc_updateEncryptedMessagesRead: {
-		session().ayuSecret().apply(update); // AyuGram: ayu/secret chats.
 	} break;
 
 	case mtpc_updatePhoneCall:

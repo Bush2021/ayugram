@@ -320,7 +320,6 @@ void Transcribes::whenSent(
 		Fn<void(HistoryTranscription)> send) {
 	const auto plain = !transcription
 		|| action.options.ttlSeconds
-		|| action.history->peer->isSecretChat()
 		|| _session->ephemeralMessages().isEphemeralBotReply(
 			action.replyTo.messageId);
 	if (plain) {

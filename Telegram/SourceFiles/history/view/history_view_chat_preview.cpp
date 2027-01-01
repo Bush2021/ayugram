@@ -65,11 +65,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/platform/win/ui_windows_direct_manipulation.h"
 #endif // Q_OS_WIN
 
-// AyuGram includes
-#include "ayu/secret/data_secret_chat.h"
-#include "ayu/secret/secret_status.h"
-
-
 namespace HistoryView {
 namespace {
 
@@ -257,12 +252,6 @@ struct StatusFields {
 				.text = Data::OnlineText(user, now),
 				.active = Data::OnlineTextActive(user, now),
 			};
-		} else if (const auto secret = peer->asSecretChat()) {
-			// AyuGram: ayu/secret.
-			const auto status = AyuSecret::StatusText(
-				secret,
-				base::unixtime::now());
-			return { .text = status.text, .active = status.active };
 		} else if (const auto chat = peer->asChat()) {
 			return wrap(!chat->amIn()
 				? tr::lng_chat_status_unaccessible(tr::now)
