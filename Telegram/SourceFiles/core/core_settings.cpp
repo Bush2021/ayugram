@@ -34,6 +34,7 @@ constexpr auto kMaxIvZoom = 400;
 constexpr auto kLanguageCodesFormat = qint32(1);
 constexpr auto kPlainModePref = "plain_mode"_cs;
 constexpr auto kSecretMapPreviews = "secret-map-previews";
+constexpr auto kSecretLinkPreviews = "ayu-secret-link-previews";
 
 [[nodiscard]] QString SerializeLanguage(QLocale::Language language) {
 	return (language > QLocale::C)
@@ -1437,7 +1438,8 @@ void Settings::addFromSerialized(
 	_plainMode = readPref<bool>(kPlainModePref);
 	_cornerReaction = (cornerReaction == 1);
 	_pullToNextChannel = (pullToNextChannel == 1);
-	_secretChatsLinkPreviews = (secretChatsLinkPreviews == 1);
+	// The stream holds Telegram's default, on, even if it was never chosen.
+	_secretChatsLinkPreviews = readPref<bool>(kSecretLinkPreviews);
 	_secretMapPreviews = readPref<bool>(kSecretMapPreviews);
 	{
 		using Mode = Ui::ChatsFiltersTabsMode;
@@ -1551,6 +1553,11 @@ void Settings::addFromSerialized(
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction(quickDialogAction);
 	_notificationsVolume = notificationsVolume;
 	_sendSilentByDefault = (sendSilentByDefault == 1);
+}
+
+void Settings::setSecretChatsLinkPreviews(bool enabled) {
+	writePref<bool>(kSecretLinkPreviews, enabled);
+	_secretChatsLinkPreviews = enabled;
 }
 
 void Settings::setSecretMapPreviews(bool enabled) {
@@ -2021,7 +2028,7 @@ void Settings::resetOnLastLogout() {
 	_chatFiltersHorizontal = false;
 	_chatFiltersTabsMode = Ui::ChatsFiltersTabsMode::Default;
 	_pullToNextChannel = true;
-	_secretChatsLinkPreviews = true;
+	_secretChatsLinkPreviews = false;
 	_secretMapPreviews = false;
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction::Disabled;
 	_notificationsVolume = 100;

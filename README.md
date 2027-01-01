@@ -208,6 +208,8 @@ hadn't accepted yet is closed, so start it again.
 - New Secret Chat in the side menu starts one from your contacts.
 - Don't Read Messages holds back read receipts in secret chats, including the one
   that starts the other side's self-destruct timer. Don't Send Typing covers them too.
+- Link previews are off by default, because a preview sends the link you type to
+  Telegram. Turn them on in Settings > Privacy and Security > Secret chats.
 - Links open without Telegram's login token and follow Link Opening Rules.
 - Deleted messages are never saved.
 
