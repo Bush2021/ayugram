@@ -127,8 +127,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_worker.h"
 #include "ayu/data/messages_storage.h"
-#include "ayu/secret/data_secret_chat.h"
-#include "ayu/secret/secret_chats.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -156,9 +154,6 @@ using UpdatedFileReferences = Data::UpdatedFileReferences;
 		not_null<Main::Session*> session,
 		not_null<Data::Thread*> thread) {
 	const auto history = thread->owningHistory();
-	if (history->peer->isSecretChat()) { // AyuGram: ayu/secret, local only.
-		return true;
-	}
 	const auto topicRootId = thread->topicRootId();
 	const auto monoforumPeerId = thread->monoforumPeerId();
 	const auto cloudDraft = history->cloudDraft(topicRootId, monoforumPeerId);
@@ -531,13 +526,10 @@ void ApiWrap::savePinnedOrder(Data::Folder *folder) {
 	};
 	auto peers = QVector<MTPInputDialogPeer>();
 	peers.reserve(order.size());
-	for (const auto &key : order) {
-		if (const auto history = key.history()
-			; history && history->peer->isSecretChat()) {
-			continue;
-		}
-		peers.push_back(input(key));
-	}
+	ranges::transform(
+		order,
+		ranges::back_inserter(peers),
+		input);
 	request(MTPmessages_ReorderPinnedDialogs(
 		MTP_flags(MTPmessages_ReorderPinnedDialogs::Flag::f_force),
 		MTP_int(folder ? folder->id() : 0),
@@ -595,9 +587,6 @@ void ApiWrap::toggleHistoryArchived(
 		not_null<History*> history,
 		bool archived,
 		Fn<void()> callback) {
-	if (history->peer->isSecretChat()) {
-		return;
-	}
 	toggleHistoriesArchived({ history }, archived, std::move(callback));
 }
 
@@ -1420,9 +1409,7 @@ void ApiWrap::requestWallPaper(
 }
 
 void ApiWrap::requestFullPeer(not_null<PeerData*> peer) {
-	if (peer->isSecretChat()) { // AyuGram: ayu/secret chats have no full.
-		return;
-	} else if (_fullPeerRequests.contains(peer)) {
+	if (_fullPeerRequests.contains(peer)) {
 		return;
 	} else if (!peer->isUser() && !peer->barSettings().has_value()) {
 		requestPeerSettings(peer);
@@ -1674,10 +1661,6 @@ void ApiWrap::markContentsRead(
 			|| !item->isRegular()) {
 			continue;
 		}
-		if (item->history()->peer->isSecretChat()) {
-			_session->ayuSecret().readContents(item);
-			continue;
-		}
 
 		if (!ghost.sendReadMessages() && !passthrough) {
 			continue;
@@ -1714,10 +1697,6 @@ void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
 
 	if ((!keepUnread && !item->markContentsRead(true))
 		|| !item->isRegular()) {
-		return;
-	}
-	if (item->history()->peer->isSecretChat()) {
-		_session->ayuSecret().readContents(item);
 		return;
 	}
 
@@ -2537,7 +2516,7 @@ void ApiWrap::deleteHistory(
 		int retries) {
 	auto deleteTillId = MsgId(0);
 	const auto history = _session->data().history(peer);
-	if (justClear && !peer->isSecretChat()) { // AyuGram: ayu/secret.
+	if (justClear) {
 		// In case of clear history we need to know the last server message.
 		while (history->lastMessageKnown()) {
 			const auto last = history->lastMessage();
@@ -2706,9 +2685,6 @@ mtpRequestId ApiWrap::savePreparedDraftToCloud(
 		bool clearOnFail,
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail) {
-	if (thread->peer()->isSecretChat()) {
-		return 0;
-	}
 	const auto weak = base::make_weak(thread);
 	const auto history = thread->owningHistory();
 	const auto topicRootId = thread->topicRootId();
@@ -3230,19 +3206,6 @@ void ApiWrap::refreshFileReference(
 				}
 			}
 			const auto media = item->media();
-			if (item->history()->peer->isSecretChat()) {
-				// AyuGram: ayu/secret stickers refresh through their set.
-				const auto document = media ? media->document() : nullptr;
-				const auto sticker = document ? document->sticker() : nullptr;
-				if (sticker && sticker->set) {
-					request(MTPmessages_GetStickerSet(
-						Data::InputStickerSet(sticker->set),
-						MTP_int(0))); // hash
-				} else {
-					fail();
-				}
-				return;
-			}
 			const auto mediaStory = media ? media->storyId() : FullStoryId();
 			const auto storyId = mediaStory
 				? mediaStory
@@ -4049,8 +4012,6 @@ void ApiWrap::requestHistory(
 	}
 	if (!inserted) {
 		return;
-	} else if (peer->isSecretChat()) { // AyuGram: ayu/secret, all local.
-		return;
 	}
 
 	const auto prepared = Api::PrepareHistoryRequest(peer, messageId, slice);
@@ -4118,27 +4079,6 @@ void ApiWrap::requestSharedMedia(
 		slice,
 	};
 	if (_sharedMediaRequests.contains(key)) {
-		return;
-	} else if (peer->isSecretChat()) {
-		// WHY: secret chats have no cloud history to search, and
-		// Histories::sendRequest asserts on them. The whole history is
-		// local, so the answer is one full slice of the stored messages.
-		crl::on_main(_session, [=] {
-			auto found = Api::SearchResult();
-			if (const auto secret = peer->asSecretChat()) {
-				found.messageIds = _session->ayuSecret().sharedMedia(
-					secret,
-					type);
-			}
-			found.noSkipRange = MsgRange{ 0, ServerMaxMsgId };
-			found.fullCount = int(found.messageIds.size());
-			sharedMediaDone(
-				peer,
-				topicRootId,
-				monoforumPeerId,
-				type,
-				std::move(found));
-		});
 		return;
 	}
 
@@ -4344,11 +4284,6 @@ FullMsgId ApiWrap::forwardMessages(
 		FnMut<void()> &&successCallback,
 		Fn<void(const MessageIdsList&)> sentCallback) {
 	Expects(!draft.items.empty());
-
-	// AyuGram: ayu/secret chats.
-	if (action.history->peer->isSecretChat()) {
-		return {};
-	}
 
 	const auto fullAyuForward = AyuForward::isFullAyuForwardNeeded(
 		draft.items.front());
@@ -4718,11 +4653,6 @@ void ApiWrap::sendSharedContact(
 		const TextWithTags &caption,
 		const SendAction &action,
 		Fn<void(bool)> done) {
-	// AyuGram: ayu/secret chats.
-	if (action.history->peer->isSecretChat()) {
-		return;
-	}
-
 	sendAction(action);
 
 	const auto history = action.history;
@@ -4954,10 +4884,7 @@ void ApiWrap::sendFiles(
 		}));
 	}
 	if (album) {
-		// AyuGram: ayu/secret albums are grouped by the engine.
-		if (!action.history->peer->isSecretChat()) {
-			_sendingAlbums.emplace(album->groupId, album);
-		}
+		_sendingAlbums.emplace(album->groupId, album);
 		album->items.reserve(tasks.size());
 		for (const auto &task : tasks) {
 			album->items.emplace_back(task->id());
@@ -5050,10 +4977,6 @@ void ApiWrap::sendUploadedFail(FullMsgId localId, const QString &error) {
 
 void ApiWrap::cancelLocalItem(not_null<HistoryItem*> item) {
 	Expects(item->isSending());
-	if (item->history()->peer->isSecretChat()) {
-		_session->ayuSecret().cancelPlaceholder(item->fullId());
-		return;
-	}
 
 	if (const auto groupId = item->groupId()) {
 		sendAlbumWithCancelled(item, groupId);
@@ -5083,9 +5006,6 @@ void ApiWrap::sendRichMessage(
 		const MTPInputRichMessage &richMessage,
 		SendAction action) {
 	Expects(page != nullptr);
-	if (action.history->peer->isSecretChat()) {
-		return;
-	}
 
 	const auto history = action.history;
 	const auto peer = history->peer;
@@ -5149,9 +5069,6 @@ void ApiWrap::sendRichMessage(
 		SendAction action,
 		ReopenRefused reopenRefused) {
 	Expects(item->history() == action.history);
-	if (action.history->peer->isSecretChat()) {
-		return;
-	}
 
 	action.generateLocal = true;
 	sendAction(action);
@@ -5373,24 +5290,6 @@ void ApiWrap::sendMessage(
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> finished,
 		bool commandOnly) {
-	// AyuGram: ayu/secret chats.
-	if (const auto secret = message.action.history->peer->asSecretChat()) {
-		if (message.action.options.scheduled) {
-			return;
-		}
-		sendAction(message.action);
-		_session->ayuSecret().sendText(
-			secret,
-			TextWithEntities{
-				message.textWithTags.text,
-				TextUtilities::ConvertTextTagsToEntities(
-					message.textWithTags.tags),
-			},
-			message.action.replyTo.messageId,
-			message.action.options.sendSilent());
-		return;
-	}
-
 	applyGhostScheduling(message.action, message.textWithTags.text);
 	const auto clearReplyTo = prependPseudoReply(message);
 
@@ -5798,12 +5697,6 @@ void ApiWrap::sendBotStart(
 	Expects(bot->isBot());
 
 	const auto report = finished ? finished : Fn<void(bool)>([](bool) {});
-	// AyuGram: ayu/secret chats.
-	if (chat && chat->isSecretChat()) {
-		report(false);
-		return;
-	}
-
 	if (chat && chat->isChannel() && !chat->isMegagroup()) {
 		ShowAddParticipantsError(show, "USER_BOT", chat, bot);
 		report(false);
@@ -5854,11 +5747,6 @@ void ApiWrap::sendInlineResult(
 		SendAction action,
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> done) {
-	// AyuGram: ayu/secret chats.
-	if (action.history->peer->isSecretChat()) {
-		return;
-	}
-
 	StripEphemeralReply(action);
 	sendAction(action);
 
