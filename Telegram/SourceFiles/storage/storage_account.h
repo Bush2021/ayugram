@@ -156,11 +156,19 @@ public:
 	void writeDraftCursors(not_null<History*> history);
 	[[nodiscard]] bool hasDraftCursors(PeerId peerId);
 
-	// AyuGram: ayu/secret chats.
-	void writeSecretChats(const QByteArray &serialized);
-	[[nodiscard]] std::optional<QByteArray> readSecretChats();
-	void writeSecretHistory(PeerId peerId, const QByteArray &serialized);
-	[[nodiscard]] std::optional<QByteArray> readSecretHistory(PeerId peerId);
+	// AyuGram: old secret chats, see secret_chats_import.
+	[[nodiscard]] bool hasLegacySecretChats() const {
+		return _secretChatsKey != 0;
+	}
+	void writeLegacySecretChats(const QByteArray &serialized);
+	[[nodiscard]] std::optional<QByteArray> readLegacySecretChats();
+	void writeLegacySecretHistory(
+		PeerId peerId,
+		const QByteArray &serialized);
+	[[nodiscard]] std::optional<QByteArray> readLegacySecretHistory(
+		PeerId peerId);
+	[[nodiscard]] SecretChats::Task<bool> importLegacySecretDrafts(
+		SecretChatId id);
 
 	void writeFileLocation(
 		MediaKey location,
@@ -648,7 +656,7 @@ private:
 	base::flat_map<PeerId, FileKey> _botStoragesMap;
 	base::flat_map<PeerId, bool> _botStoragesNotReadMap;
 
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	FileKey _secretChatsKey = 0;
 	base::flat_map<PeerId, FileKey> _secretHistoriesMap;
 

@@ -83,6 +83,7 @@ if (DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS)
     endif()
 endif()
 include(cmake/test_ayu_markdown_copy.cmake)
+include(cmake/test_ayu_secret_chats_import.cmake)
 include(cmake/test_calls_broadcast.cmake)
 include(cmake/test_core_settings.cmake)
 include(cmake/test_export_formats.cmake)
@@ -279,6 +280,12 @@ set(ayugram_files
         ayu/features/registration_date/registration_date.h
         ayu/features/settings_backup/settings_backup.cpp
         ayu/features/settings_backup/settings_backup.h
+        ayu/features/secret_chats_import/legacy_secret_chats.cpp
+        ayu/features/secret_chats_import/legacy_secret_chats.h
+        ayu/features/secret_chats_import/secret_chats_convert.cpp
+        ayu/features/secret_chats_import/secret_chats_convert.h
+        ayu/features/secret_chats_import/secret_chats_import.cpp
+        ayu/features/secret_chats_import/secret_chats_import.h
         ayu/features/markdown_copy/markdown_copy.cpp
         ayu/features/markdown_copy/markdown_copy.h
         ayu/features/markdown_copy/markdown_text.cpp

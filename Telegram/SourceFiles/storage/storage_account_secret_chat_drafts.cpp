@@ -105,6 +105,31 @@ bool Account::queueSecretDraft(
 	return true;
 }
 
+// AyuGram: old secret chats, see secret_chats_import.
+SecretChats::Task<bool> Account::importLegacySecretDrafts(SecretChatId id) {
+	const auto peer = peerFromSecretChat(id);
+	for (const auto cursor : { false, true }) {
+		const auto &map = cursor ? _draftCursorsMap : _draftsMap;
+		const auto i = map.find(peer);
+		auto file = details::FileReadDescriptor();
+		if (i == map.end()
+			|| !i->second
+			|| !ReadEncryptedFile(file, i->second, _basePath, _localKey)) {
+			continue;
+		}
+		auto bytes = DraftBytes{ file.data.mid(sizeof(quint32)) };
+		if (!co_await secretContext().call(
+				&SecretChatStore::writeDraft,
+				id,
+				cursor,
+				bytes.value)) {
+			co_return false;
+		}
+	}
+	_draftsNotReadMap.emplace(peer, true);
+	co_return true;
+}
+
 bool Account::writeDraftFile(
 		PeerId peer,
 		DraftPart part,

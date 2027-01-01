@@ -165,8 +165,8 @@ settings to stop them.
   requests ads but hides them; Strict Block skips ad requests.
 - The domains that Improve Link Previews uses can be edited as rules, one per line,
   such as `x.com fixupx.com`. A `*.` prefix covers subdomains and can keep them.
-- Session details show more fields: API ID, platform, creation date, whether the
-  session accepts secret chats and calls, and the server region.
+- Session details show more fields: whether it is an official app, API ID, platform,
+  creation date, and the server region.
 - Compatibility fixes preserve AyuGram settings as upstream UI code changes,
   including the gift button toggle and filtering out sticker packs you have not added.
 - Reply to Forward is available for standard forwards. It is hidden in secret chats
@@ -175,9 +175,16 @@ settings to stop them.
 
 ### Secret chats (development builds)
 
-Secret chats were added after v7.2.9 and are available in development builds.
-They include text and media messages, encryption key comparison, self-destruct
-timers, and encrypted local storage. The v7.2.9 release does not include this feature.
+Secret chats are Telegram Desktop's own since 7.6.1. Releases v7.5.4 to v7.6.0-r1
+had this fork's version of them. On the first start after the update, its chats and
+their messages move to Telegram Desktop's storage. A chat that the other person
+hadn't accepted yet is closed, so start it again.
+
+- New Secret Chat in the side menu starts one from your contacts.
+- Don't Read Messages holds back read receipts in secret chats, including the one
+  that starts the other side's self-destruct timer. Don't Send Typing covers them too.
+- Links open without Telegram's login token and follow Link Opening Rules.
+- Deleted messages are never saved.
 
 ## Downloads and updates
 
