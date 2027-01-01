@@ -169,7 +169,7 @@ void WritePrefString(
 [[nodiscard]] QJsonObject SerializeSecrets() {
 	const auto &openAi = AyuSettings::getInstance().openAiTranslationSettings();
 	return QJsonObject{
-		{ u"openAiApiKey"_q, openAi.apiKey() },
+		{ u"openAiApiKey"_q, openAi.config().apiKey },
 		{ u"proxy"_q, Encode(Core::App().settings().proxy().serialize()) },
 	};
 }

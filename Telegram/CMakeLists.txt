@@ -83,6 +83,7 @@ if (DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS)
     endif()
 endif()
 include(cmake/test_ayu_markdown_copy.cmake)
+include(cmake/test_ayu_openai_protocol.cmake)
 include(cmake/test_ayu_secret_chats_import.cmake)
 include(cmake/test_calls_broadcast.cmake)
 include(cmake/test_core_settings.cmake)
@@ -232,6 +233,8 @@ set(ayugram_files
         ayu/ui/boxes/import_filters_box.h
         ayu/ui/boxes/link_preview_rules_box.cpp
         ayu/ui/boxes/link_preview_rules_box.h
+        ayu/ui/boxes/openai_translation_box.cpp
+        ayu/ui/boxes/openai_translation_box.h
         ayu/ui/boxes/settings_backup_box.cpp
         ayu/ui/boxes/settings_backup_box.h
         ayu/ui/boxes/theme_selector_box.cpp
@@ -306,6 +309,9 @@ set(ayugram_files
         ayu/features/translator/ayu_translate_provider.h
         ayu/features/translator/html_parser.cpp
         ayu/features/translator/html_parser.h
+        ayu/features/translator/openai_config.h
+        ayu/features/translator/openai_protocol.cpp
+        ayu/features/translator/openai_protocol.h
         ayu/features/translator/implementations/google.cpp
         ayu/features/translator/implementations/google.h
         ayu/features/translator/implementations/openai.cpp

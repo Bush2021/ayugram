@@ -7,6 +7,7 @@
 #pragma once
 
 #include "ayu/features/link_preview/link_preview_rules.h"
+#include "ayu/features/translator/openai_config.h"
 #include "core/version.h"
 #include "ayu/libs/json.hpp"
 #include "ayu/libs/json_ext.hpp"
@@ -281,51 +282,26 @@ void from_json(const nlohmann::json &j, MessageShotSettings &s);
 
 class OpenAiTranslationSettings {
 public:
-	[[nodiscard]] static QString DefaultModel();
-	[[nodiscard]] static QString DefaultApiBaseOrEndpoint();
-	[[nodiscard]] static QString DefaultSystemPrompt();
-	[[nodiscard]] static QString DefaultPromptTemplate();
+	using Config = Ayu::Translator::OpenAiConfig;
+
 	[[nodiscard]] static std::string_view ApiKeyPref();
 
-	[[nodiscard]] const QString &model() const { return _model.current(); }
-	[[nodiscard]] const QString &apiBaseOrEndpoint() const { return _apiBaseOrEndpoint.current(); }
-	[[nodiscard]] const QString &apiKey() const { return _apiKey.current(); }
-	[[nodiscard]] const QString &systemPrompt() const { return _systemPrompt.current(); }
-	[[nodiscard]] const QString &promptTemplate() const { return _promptTemplate.current(); }
+	[[nodiscard]] const Config &config() const { return _config.current(); }
+	[[nodiscard]] rpl::producer<Config> configValue() const { return _config.value(); }
 
-	void setModel(const QString &val);
-	void setApiBaseOrEndpoint(const QString &val);
-	void setApiKey(const QString &val);
-	void setSystemPrompt(const QString &val);
-	void setPromptTemplate(const QString &val);
-	void apply(
-		const QString &model,
-		const QString &apiBaseOrEndpoint,
-		const QString &apiKey,
-		const QString &systemPrompt,
-		const QString &promptTemplate);
+	void apply(const Config &config);
 	[[nodiscard]] bool loadApiKey(Core::Settings &settings);
 	void finishApiKeyMigration();
-
-	[[nodiscard]] rpl::producer<QString> modelValue() const { return _model.value(); }
-	[[nodiscard]] rpl::producer<QString> apiBaseOrEndpointValue() const { return _apiBaseOrEndpoint.value(); }
-	[[nodiscard]] rpl::producer<QString> apiKeyValue() const { return _apiKey.value(); }
-	[[nodiscard]] rpl::producer<QString> systemPromptValue() const { return _systemPrompt.value(); }
-	[[nodiscard]] rpl::producer<QString> promptTemplateValue() const { return _promptTemplate.value(); }
 
 	friend void to_json(nlohmann::json &j, const OpenAiTranslationSettings &s);
 	friend void from_json(const nlohmann::json &j, OpenAiTranslationSettings &s);
 
 private:
-	friend class AyuSettings;
 	friend class Core::Settings;
+	void replaceApiKey(const QString &val);
 	void writeApiKey(Core::Settings &settings) const;
 
-	rpl::variable<QString> _model = DefaultModel();
-	rpl::variable<QString> _apiBaseOrEndpoint = DefaultApiBaseOrEndpoint();
-	rpl::variable<QString> _apiKey;
-	rpl::variable<QString> _systemPrompt = DefaultSystemPrompt();
-	rpl::variable<QString> _promptTemplate = DefaultPromptTemplate();
+	rpl::variable<Config> _config = Config();
 	bool _apiKeyNeedsMigration = false;
 
 };

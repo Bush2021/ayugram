@@ -22,6 +22,8 @@
 namespace Ayu::Translator {
 namespace {
 
+constexpr auto kRefusedLimit = 3; // a service that refuses this many is down
+
 constexpr auto kDesktopUserAgents = std::array{
 	// zen
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0",
@@ -176,6 +178,8 @@ void MultiThreadTranslator::startTranslation(
 		int total = 0;
 		int nextIndex = 0;
 		int inProgress = 0;
+		int succeeded = 0;
+		int refused = 0;
 		bool finished = false;
 
 		std::function<void()> pump;
@@ -254,21 +258,43 @@ void MultiThreadTranslator::startTranslation(
 		singleArgs.parsedData.text = state->inputs[i];
 		singleArgs.parsedData.fromLang = state->from;
 		singleArgs.parsedData.toLang = state->to;
+		const auto finishOne = [=] {
+			state->replies[i] = nullptr;
+			state->inProgress--;
+			if (state->nextIndex >= state->total && state->inProgress == 0) {
+				if (state->succeeded) {
+					finishSuccess();
+				} else {
+					finishFail();
+				}
+				return;
+			}
+			if (!state->finished && state->pump) {
+				state->pump();
+			}
+		};
+		const auto skipOne = [=] {
+			if (!state->succeeded && ++state->refused == kRefusedLimit) {
+				finishFail();
+			} else {
+				finishOne();
+			}
+		};
 		singleArgs.onSuccess = [=](const TextWithEntities &translated) {
 			if (state->finished || *attemptCompleted) {
 				return;
 			}
 			*attemptCompleted = true;
 			state->results[i] = translated;
-			state->replies[i] = nullptr;
-			state->inProgress--;
-			if (state->nextIndex >= state->total && state->inProgress == 0) {
-				finishSuccess();
+			state->succeeded++;
+			finishOne();
+		};
+		singleArgs.onGiveUp = [=] {
+			if (state->finished || *attemptCompleted) {
 				return;
 			}
-			if (!state->finished && state->pump) {
-				state->pump();
-			}
+			*attemptCompleted = true;
+			skipOne();
 		};
 		singleArgs.onFail = [=] {
 			if (state->finished || *attemptCompleted) {
@@ -280,7 +306,11 @@ void MultiThreadTranslator::startTranslation(
 			state->retryCount[i]++;
 
 			if (state->retryCount[i] >= maxRetries) {
-				finishFail();
+				if (state->succeeded) {
+					skipOne();
+				} else {
+					finishFail();
+				}
 				return;
 			}
 
