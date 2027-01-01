@@ -55,6 +55,7 @@ in_image Telegram/build/docker/centos_env/build.sh \
 # These tests are left out of the default target.
 in_image cmake --build out --config Debug --target \
 	test_ayu_markdown_copy \
+	test_ayu_openai_protocol \
 	test_calls_broadcast \
 	test_export_formats \
 	test_iv_editor_table_grid \

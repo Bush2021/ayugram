@@ -49,6 +49,7 @@ struct ParsedData {
 	QString toLang;
 };
 
+// Messages that could not be translated stay empty in a successful result.
 struct StartTranslationArgs {
 	Main::Session *session = nullptr;
 
@@ -69,7 +70,8 @@ struct MultiThreadArgs {
 	ParsedDataSingle parsedData;
 
 	MultiThreadCallbackSuccess onSuccess;
-	CallbackFail onFail;
+	CallbackFail onFail; // tries again
+	CallbackFail onGiveUp;
 };
 
 class BaseTranslator : public QObject {

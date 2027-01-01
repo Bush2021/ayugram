@@ -117,7 +117,7 @@ void AyuTranslateProvider::requestBatch(
 		}
 		const auto &list = result.data().vresult().v;
 		for (auto i = 0; i != requests.size(); ++i) {
-			if (i < list.size()) {
+			if (i < list.size() && !list[i].data().vtext().v.isEmpty()) {
 				const auto parsed = Api::ParseTextWithEntities(
 					session,
 					list[i]);

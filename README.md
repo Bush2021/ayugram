@@ -39,14 +39,39 @@ of showing boxes. A character that no installed font covers shows the usual box
 rather than a black block. Windows 10 has no Sans Serif Collection, so some of these
 scripts still show boxes there.
 
-### OpenAI translation
+### AI translation
 
-Use OpenAI or a compatible service for message translation. The model, API endpoint,
-API key, system prompt, and translation prompt are configurable. Both Responses and
-Chat Completions endpoints are supported.
+Translate messages with OpenAI or any service that has a compatible Chat Completions or
+Responses API, including one on your own computer. Choose "AI (OpenAI-compatible)" as
+the translation provider, then open "AI Translation" below it. "Test These Settings"
+translates a sample and shows the answer, the time it took, or the service's error.
 
-The API key is saved in the application's encrypted local settings. Selecting an
-external translation provider prompts you to confirm where message text will be sent.
+- **API URL** takes a base address or a full endpoint. The box shows where requests go.
+- **Instructions** tell the model how to translate. Several messages share one request,
+  and a message that the answer lacks is sent again on its own.
+- **Extra Parameters** is a JSON object added to every request. It can replace a default
+  parameter, and `null` removes one. Most services turn off thinking, which makes
+  translation much faster, with one of these:
+
+  | Service | Extra parameters |
+  | --- | --- |
+  | OpenAI | `{"reasoning_effort": "none"}` for Chat Completions, `{"reasoning": {"effort": "none"}}` for Responses |
+  | DeepSeek, GLM | `{"thinking": {"type": "disabled"}}` |
+  | Qwen | `{"enable_thinking": false}` |
+
+  Some models always think and refuse these.
+
+- **Translation-Only Model** is for models such as Qwen-MT. Every message is sent on its
+  own, as plain text and without instructions. Qwen-MT also needs these extra parameters:
+  `{"translation_options": {"source_lang": "auto", "target_lang": "{to_code}"}}`.
+  For a model that expects a fixed prompt, change the message template.
+
+`{to}` stands for the target language and `{to_code}` for its code, also in the extra
+parameters.
+
+The API key is optional and saved in the application's encrypted local settings.
+Selecting an external translation provider prompts you to confirm where message text
+will be sent.
 
 ### CJK spacing
 

@@ -128,6 +128,7 @@ for name in \
 	test_bot_menu_hold \
 	test_ayu_secret \
 	test_ayu_markdown_copy \
+	test_ayu_openai_protocol \
 	test_calls_broadcast \
 	test_export_formats \
 	test_iv_editor_table_grid \

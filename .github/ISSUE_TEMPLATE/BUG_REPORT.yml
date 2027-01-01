@@ -99,7 +99,7 @@ body:
       description: |
         Start from a state anyone can reach. Name every relevant setting that differs from the default, including AyuGram Preferences, experimental settings, proxy, custom font, and theme.
 
-        For OpenAI translation, name the service, the model, and the endpoint type (Responses or Chat Completions). Never post the API key.
+        For AI translation, name the service, the model, and the endpoint type (Responses or Chat Completions). Never post the API key.
       placeholder: |
         1.
         2.

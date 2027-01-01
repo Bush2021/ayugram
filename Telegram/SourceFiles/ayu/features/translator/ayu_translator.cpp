@@ -235,7 +235,7 @@ mtpRequestId TranslateManager::performTranslation(Builder &req) {
 			resultTexts[index] = translated[i];
 
 			const auto &key = cacheKeys[index];
-			if (!key.isEmpty()) {
+			if (!key.isEmpty() && !translated[i].empty()) {
 				insertToCache(
 					key,
 					CacheEntry{

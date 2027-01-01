@@ -29,7 +29,7 @@ It needs Docker, 4 cores, 15 GB of memory and 30 GB of free disk. Steps 1 to 3 a
    It comes from `productionresultssa<number>.blob.core.windows.net`. If the network refuses a number that isn't allowed yet, ask for that host.
 4. Build: `KEEP_GOING=1 .github/scripts/linux_build.sh > /tmp/build.log 2>&1` in the background. Wait for it within the turn, because an idle session stops it. Don't edit the script while it runs.
 5. Install the tools once: `apt-get install -y xvfb xdotool imagemagick`.
-6. Check: `.github/scripts/linux_check.sh /tmp/check`. It runs 14 tests, starts the app, opens Settings and quits it. Then open `app-start.png`, `app-settings.png` and `test_text.png` there.
+6. Check: `.github/scripts/linux_check.sh /tmp/check`. It runs 15 tests, starts the app, opens Settings and quits it. Then open `app-start.png`, `app-settings.png` and `test_text.png` there.
 
 A new test goes into the list in `linux_check.sh`, and into `linux_build.sh` if the default target leaves it out. A listed test that wasn't built fails.
 
