@@ -115,6 +115,10 @@ void PeerMenuAddChannelMembers(
 void PeerMenuUngroupCommunity(
 	not_null<Window::SessionController*> controller,
 	not_null<ChannelData*> channel);
+[[nodiscard]] bool CanStartSecretChat(not_null<UserData*> user);
+void ShowStartSecretChatBox(
+	not_null<SessionController*> controller,
+	not_null<UserData*> user);
 void PeerMenuCreatePoll(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer,

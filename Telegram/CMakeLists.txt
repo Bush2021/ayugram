@@ -240,6 +240,8 @@ set(ayugram_files
         ayu/ui/boxes/theme_selector_box.h
         ayu/ui/boxes/message_shot_box.cpp
         ayu/ui/boxes/message_shot_box.h
+        ayu/ui/boxes/new_secret_chat_box.cpp
+        ayu/ui/boxes/new_secret_chat_box.h
         ayu/ui/boxes/donate_qr_box.cpp
         ayu/ui/boxes/donate_qr_box.h
         ayu/ui/boxes/donate_info_box.cpp
