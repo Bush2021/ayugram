@@ -40,6 +40,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/toast/toast.h"
 
+// AyuGram includes
+#include "ayu/features/secret_chats_import/secret_chats_import.h"
+
+
 namespace SecretChats {
 struct Instance::ExistingDocumentSend {
 	not_null<SecretChatData*> peer;
@@ -138,7 +142,8 @@ void Instance::restore() {
 		auto &local = _session->local();
 		co_await local.openSecretChats();
 		_qts = local.secretChatsQts();
-		if (local.hasSecretChatDatabase()) {
+		if (local.hasSecretChatDatabase()
+			|| local.hasLegacySecretChats()) {
 			co_await start();
 		}
 		_loading = false;
@@ -184,6 +189,14 @@ Task<> Instance::start() {
 		LOG(
 			("SecretChats Error: deletion intent storage "
 				"unavailable."));
+		co_return;
+	}
+	if (!co_await AyuFeatures::SecretChatsImport::Run(
+			_session,
+			++_importAttempts)) {
+		_locked = true;
+		_retryStart = true;
+		scheduleOpenRetry();
 		co_return;
 	}
 	_locked = false;
@@ -261,7 +274,8 @@ Task<bool> Instance::retryLocked() {
 bool Instance::takeQuarantinePrompt() {
 	if (_quarantinePrompted || !_locked) {
 		return false;
-	} else if (!_session->local().hasSecretChatDatabase()) {
+	} else if (!_session->local().hasSecretChatDatabase()
+		&& !_session->local().hasLegacySecretChats()) {
 		return false;
 	}
 	_quarantinePrompted = true;

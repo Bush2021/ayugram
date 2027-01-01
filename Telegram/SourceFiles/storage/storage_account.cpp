@@ -119,7 +119,7 @@ enum { // Local Storage Keys
 	lskBotStorages = 0x1d, // data: PeerId botId
 	lskPrefs = 0x1e, // no data
 
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	lskSecretChats = 0x1f, // no data
 	lskSecretHistories = 0x20, // data: PeerId peer
 
@@ -332,7 +332,7 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		_mediaLastPlaybackPositionsKey,
 		_giftMarketAttributesKey,
 
-		_secretChatsKey, // AyuGram: ayu/secret chats.
+		_secretChatsKey, // AyuGram: old secret chats, see secret_chats_import.
 	};
 	auto result = base::flat_set<QString>{
 		"map0",
@@ -378,7 +378,7 @@ base::flat_set<QString> Account::collectGoodNames() const {
 	for (const auto &[key, value] : _walletEngineStoragesMap) {
 		push(value);
 	}
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	for (const auto &[key, value] : _secretHistoriesMap) {
 		push(value);
 	}
@@ -462,7 +462,7 @@ Account::ReadMapResult Account::readMapWith(
 	base::flat_map<QString, FileKey> walletEngineStoragesMap;
 	QByteArray webviewStorageTokenBots, webviewStorageTokenOther;
 
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	quint64 secretChatsKey = 0;
 	base::flat_map<PeerId, FileKey> secretHistoriesMap;
 
@@ -513,7 +513,7 @@ Account::ReadMapResult Account::readMapWith(
 			map.stream >> prefsKey;
 		} break;
 
-		// AyuGram: ayu/secret chats.
+		// AyuGram: old secret chats, see secret_chats_import.
 		case lskSecretChats: {
 			map.stream >> secretChatsKey;
 		} break;
@@ -683,7 +683,7 @@ Account::ReadMapResult Account::readMapWith(
 	_mediaLastPlaybackPositionsKey = mediaLastPlaybackPositionsKey;
 	_walletEngineStoragesMap = walletEngineStoragesMap;
 
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	_secretChatsKey = secretChatsKey;
 	_secretHistoriesMap = secretHistoriesMap;
 
@@ -826,7 +826,7 @@ void Account::writeMap() {
 		}
 	}
 
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	if (_secretChatsKey) mapSize += sizeof(quint32) + sizeof(quint64);
 	if (!_secretHistoriesMap.empty()) mapSize += sizeof(quint32) * 2 + _secretHistoriesMap.size() * sizeof(quint64) * 2;
 
@@ -929,7 +929,7 @@ void Account::writeMap() {
 		}
 	}
 
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	if (_secretChatsKey) {
 		mapData.stream << quint32(lskSecretChats) << quint64(_secretChatsKey);
 	}
@@ -1001,7 +1001,7 @@ void Account::reset(FnMut<void()> done) {
 	_giftMarketAttributesKey = 0;
 	_walletEngineStoragesMap.clear();
 
-	// AyuGram: ayu/secret chats.
+	// AyuGram: old secret chats, see secret_chats_import.
 	_secretChatsKey = 0;
 	_secretHistoriesMap.clear();
 
@@ -1980,12 +1980,22 @@ bool Account::hasDraftCursors(PeerId peer) {
 		&& !i->second.cursor.isEmpty();
 }
 
-// AyuGram: ayu/secret chats.
-void Account::writeSecretChats(const QByteArray &serialized) {
+// AyuGram: old secret chats, see secret_chats_import.
+void Account::writeLegacySecretChats(const QByteArray &serialized) {
 	if (serialized.isEmpty()) {
 		if (_secretChatsKey) {
 			ClearKey(_secretChatsKey, _basePath);
 			_secretChatsKey = 0;
+			for (const auto map : { &_draftsMap, &_draftCursorsMap }) {
+				for (auto i = map->begin(); i != map->end();) {
+					if (i->second && peerIsSecretChat(i->first)) {
+						ClearKey(i->second, _basePath);
+						i = map->erase(i);
+					} else {
+						++i;
+					}
+				}
+			}
 			writeMapDelayed();
 		}
 		return;
@@ -2006,7 +2016,7 @@ void Account::writeSecretChats(const QByteArray &serialized) {
 	writeMap();
 }
 
-std::optional<QByteArray> Account::readSecretChats() {
+std::optional<QByteArray> Account::readLegacySecretChats() {
 	if (!_secretChatsKey) {
 		return QByteArray();
 	}
@@ -2023,7 +2033,9 @@ std::optional<QByteArray> Account::readSecretChats() {
 		: std::nullopt;
 }
 
-void Account::writeSecretHistory(PeerId peerId, const QByteArray &serialized) {
+void Account::writeLegacySecretHistory(
+		PeerId peerId,
+		const QByteArray &serialized) {
 	if (serialized.isEmpty()) {
 		const auto i = _secretHistoriesMap.find(peerId);
 		if (i != _secretHistoriesMap.cend()) {
@@ -2052,7 +2064,8 @@ void Account::writeSecretHistory(PeerId peerId, const QByteArray &serialized) {
 	writeMap();
 }
 
-std::optional<QByteArray> Account::readSecretHistory(PeerId peerId) {
+std::optional<QByteArray> Account::readLegacySecretHistory(
+		PeerId peerId) {
 	const auto i = _secretHistoriesMap.find(peerId);
 	if (i == _secretHistoriesMap.cend()) {
 		return QByteArray();

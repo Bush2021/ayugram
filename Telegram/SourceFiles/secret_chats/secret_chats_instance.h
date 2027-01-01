@@ -449,6 +449,7 @@ private:
 	Task<> applyEncryption(const MTPEncryptedChat &chat);
 	base::flat_map<int32, MTPEncryptedChat> _lockedEncryption;
 	bool _retryStart = false;
+	int _importAttempts = 0;
 	base::Timer _openRetryTimer;
 	crl::time _openRetryDelay = 2000;
 	rpl::event_stream<> _unlocked;

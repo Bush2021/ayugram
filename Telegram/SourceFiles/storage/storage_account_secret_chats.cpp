@@ -138,7 +138,9 @@ Task<> Account::applySecretChatOpening(SecretChatOpening result) {
 			auto &map,
 			DraftPart part) {
 		for (auto i = map.begin(); i != map.end();) {
-			if (peerIsSecretChat(i->first)) {
+			if (i->second && hasLegacySecretChats()) {
+				++i; // AyuGram: importLegacySecretDrafts() needs it.
+			} else if (peerIsSecretChat(i->first)) {
 				const auto id = peerToSecretChat(i->first);
 				const auto chat = _secretChatsMap.find(id);
 				if (!i->second
