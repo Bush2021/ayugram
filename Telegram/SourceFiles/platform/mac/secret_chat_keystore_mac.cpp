@@ -76,7 +76,7 @@ void KeychainKeystore::updateMetadata(
 #ifdef OS_MAC_STORE
 	const auto prefix = QByteArrayLiteral("Telegram Lite Secret Chats");
 #else
-	const auto prefix = QByteArrayLiteral("Telegram Desktop Secret Chats");
+	const auto prefix = QByteArrayLiteral("AyuGram Desktop Secret Chats");
 #endif
 	SetKeychainText(
 		item,

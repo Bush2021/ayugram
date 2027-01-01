@@ -1230,54 +1230,13 @@ void Filler::addNewContact() {
 
 void Filler::addStartSecretChat() {
 	const auto user = _peer->asUser();
-	if (!user
-		|| user->isSelf()
-		|| user->isInaccessible()
-		|| user->isBot()
-		|| user->isServiceUser()) {
+	if (!user || !CanStartSecretChat(user)) {
 		return;
 	}
 	const auto controller = _controller;
-	const auto start = [=] {
-		const auto sure = [=](Fn<void()> &&close) {
-			close();
-			const auto opened = [=](
-				not_null<SecretChatData*> chat) {
-				controller->showPeerHistory(chat->id);
-			};
-			const auto failed = [=](const QString &error) {
-				if (!user->session().secretChats().updatesAllowed()) {
-					SecretChats::ShowLockedBox(controller);
-				} else {
-					controller->showToast(error);
-				}
-			};
-			user->session().secretChats().postUserAction([
-				user,
-				done = crl::guard(controller, opened),
-				fail = crl::guard(controller, failed)
-			] {
-				return user->session().secretChats().startChat(
-					user,
-					done,
-					fail);
-			});
-		};
-		controller->show(
-			Ui::MakeConfirmBox({
-				.text = tr::lng_secret_chat_start_sure(
-					tr::now,
-					lt_user,
-					user->shortName()),
-				.confirmed = sure,
-				.confirmText =
-					tr::lng_secret_chat_start_button(
-					tr::now),
-			}));
-	};
 	_addAction(
 		tr::lng_secret_chat_start(tr::now),
-		start,
+		[=] { ShowStartSecretChatBox(controller, user); },
 		&st::menuIconLock);
 }
 
@@ -2503,6 +2462,53 @@ void PeerMenuDeleteTopicWithConfirmation(
 			.labelPadding = st::boxRowPadding,
 		});
 	}));
+}
+
+bool CanStartSecretChat(not_null<UserData*> user) {
+	return !user->isSelf()
+		&& !user->isInaccessible()
+		&& !user->isBot()
+		&& !user->isServiceUser();
+}
+
+void ShowStartSecretChatBox(
+		not_null<SessionController*> controller,
+		not_null<UserData*> user) {
+	const auto sure = [=](Fn<void()> &&close) {
+		close();
+		const auto opened = [=](
+			not_null<SecretChatData*> chat) {
+			controller->showPeerHistory(chat->id);
+		};
+		const auto failed = [=](const QString &error) {
+			if (!user->session().secretChats().updatesAllowed()) {
+				SecretChats::ShowLockedBox(controller);
+			} else {
+				controller->showToast(error);
+			}
+		};
+		user->session().secretChats().postUserAction([
+			user,
+			done = crl::guard(controller, opened),
+			fail = crl::guard(controller, failed)
+		] {
+			return user->session().secretChats().startChat(
+				user,
+				done,
+				fail);
+		});
+	};
+	controller->show(
+		Ui::MakeConfirmBox({
+			.text = tr::lng_secret_chat_start_sure(
+				tr::now,
+				lt_user,
+				user->shortName()),
+			.confirmed = sure,
+			.confirmText =
+				tr::lng_secret_chat_start_button(
+				tr::now),
+		}));
 }
 
 void PeerMenuCreatePoll(

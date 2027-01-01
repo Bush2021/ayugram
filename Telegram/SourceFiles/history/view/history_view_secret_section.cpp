@@ -64,6 +64,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_window.h"
 
+// AyuGram includes
+#include "ayu/features/message_shot/message_shot.h"
+#include "ayu/features/text_spacing/text_spacing.h"
+
+
 namespace HistoryView {
 namespace {
 
@@ -160,6 +165,14 @@ SecretWidget::SecretWidget(
 	}, _topBar->lifetime());
 	_topBar->clearSelectionRequest(
 	) | rpl::on_next([=] { clearSelected(); }, _topBar->lifetime());
+	_topBar->messageShotSelectionRequest(
+	) | rpl::on_next([=] {
+		AyuFeatures::MessageShot::Wrapper(_inner, [=] { clearSelected(); });
+	}, _topBar->lifetime());
+	_topBar->selectBetweenRequest(
+	) | rpl::on_next([=] {
+		_inner->selectBetween();
+	}, _topBar->lifetime());
 	_topBar->searchRequest(
 	) | rpl::on_next([=] { searchRequested(); }, _topBar->lifetime());
 
@@ -436,7 +449,8 @@ void SecretWidget::send() {
 
 void SecretWidget::send(Api::SendOptions options) {
 	auto message = Api::MessageToSend(prepareSendAction(options));
-	message.textWithTags = _composeControls->getTextWithAppliedMarkdown();
+	const auto written = _composeControls->getTextWithAppliedMarkdown();
+	message.textWithTags = AyuFeatures::TextSpacing::ForSending(written);
 
 	const auto draft = _history->forwardDraft(MsgId(), PeerId());
 	const auto forwarding = !draft.ids.empty();
@@ -506,7 +520,7 @@ void SecretWidget::send(Api::SendOptions options) {
 				tr::lng_secret_message_not_saved(tr::now));
 			return;
 		}
-		if (_composeControls->getTextWithAppliedMarkdown() != sentText
+		if (_composeControls->getTextWithAppliedMarkdown() != written
 			|| _composeControls->replyingToMessage().messageId != reply) {
 			return;
 		}
@@ -1188,6 +1202,7 @@ void SecretWidget::listSelectionChanged(SelectedItems &&items) {
 			++state.canDeleteCount;
 		}
 	}
+	state.canSelectBetween = _inner->canSelectBetween();
 	_topBar->showSelected(state);
 	if ((state.count > 0) && _composeSearch) {
 		_composeSearch->hideAnimated();

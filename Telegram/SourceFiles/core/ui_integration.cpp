@@ -520,10 +520,9 @@ bool UiIntegration::handleUrlClick(
 			opened();
 		}
 		return true;
-	} else if (peerIsSecretChat(my.itemId.peer)) {
-		File::OpenUrl(original);
-		return true;
-	} else if (Iv::PreferForUri(url) && !my.ignoreIv) {
+	} else if (!peerIsSecretChat(my.itemId.peer)
+		&& Iv::PreferForUri(url)
+		&& !my.ignoreIv) {
 		if (const auto controller = my.sessionWindow.get()) {
 			Core::App().iv().openWithIvPreferred(
 				controller,
@@ -541,6 +540,9 @@ bool UiIntegration::handleUrlClick(
 	}
 
 	if (AyuUrlHandlers::TryHandleSpotify(target)) {
+		return true;
+	} else if (peerIsSecretChat(my.itemId.peer)) {
+		File::OpenUrl(target);
 		return true;
 	}
 
