@@ -3970,10 +3970,17 @@ auto HtmlWriter::Wrap::pushMessage(
 			? QByteArray("Channel photo removed")
 			: (serviceFrom + " removed group photo");
 	}, [&](const ActionChatAddUser &data) {
+		if (data.userIds.size() == 1
+			&& peerFromUser(data.userIds.front()) == message.fromId) {
+			return serviceFrom + " joined the group";
+		}
 		return serviceFrom
 			+ " invited "
 			+ peers.wrapUserNames(data.userIds);
 	}, [&](const ActionChatDeleteUser &data) {
+		if (peerFromUser(data.userId) == message.fromId) {
+			return serviceFrom + " left the group";
+		}
 		return serviceFrom
 			+ " removed "
 			+ peers.wrapUserName(data.userId);
@@ -4174,9 +4181,12 @@ auto HtmlWriter::Wrap::pushMessage(
 				+ QString::number(*data.iconEmojiId).toUtf8()
 				+ "&raquo;");
 		}
+		const auto topic = message.replyToMsgId
+			? wrapReplyToLink("topic")
+			: QByteArray("topic");
 		return parts.empty()
-			? (serviceFrom + " changed topic")
-			: (serviceFrom + " changed topic " + parts.join(','));
+			? (serviceFrom + " changed " + topic)
+			: (serviceFrom + " changed " + topic + ' ' + parts.join(','));
 	}, [&](const ActionSuggestProfilePhoto &data) {
 		return serviceFrom + " suggests to use this photo";
 	}, [&](const ActionRequestedPeer &data) {
@@ -5271,7 +5281,7 @@ QByteArray HtmlWriter::Wrap::pushGiveaway(
 		: SerializeString("Giveaway Prize"));
 	result.append(popTag());
 
-	{
+	if (!data.additionalPrize.isEmpty()) {
 		result.append(pushDiv("section_body"));
 		result.append("<b>"
 			+ Data::NumberToString(data.quantity)
@@ -5281,7 +5291,7 @@ QByteArray HtmlWriter::Wrap::pushGiveaway(
 		result.append(pushDiv("section_title bold"));
 		result.append(SerializeString("with"));
 		result.append(popTag());
-	};
+	}
 	result.append(pushDiv("section_body"));
 	if (data.credits > 0) {
 		result.append("<b>"
@@ -5368,7 +5378,9 @@ QByteArray HtmlWriter::Wrap::pushGiveaway(
 		return "";
 	}();
 
-	result.append(SerializeString(participants)) + channels.join(", ");
+	result.append(SerializeString(participants)
+		+ ' '
+		+ channels.join(", "));
 	result.append(popTag());
 
 	{
@@ -5677,7 +5689,8 @@ Result HtmlWriter::Wrap::close() {
 }
 
 QString HtmlWriter::Wrap::relativePath(const QString &path) const {
-	return _base + path;
+	return _base
+		+ QString(path).replace('%', u"%25"_q).replace('#', u"%23"_q);
 }
 
 QString HtmlWriter::Wrap::relativePath(const Data::File &file) const {

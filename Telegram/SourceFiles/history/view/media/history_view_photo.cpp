@@ -260,8 +260,22 @@ void Photo::create(FullMsgId contextId, PeerData *chat) {
 				_parent->delegate()->elementCancelUpload(id);
 			}),
 			contextId));
-	if ((_dataMedia = _data->activeMediaView())) {
-		dataMediaCreated();
+	if (auto active = _data->activeMediaView()) {
+		// Keep the active media unless we can restore a preview offline.
+		const auto defer = _parent->delegate()->elementIsDetached()
+			&& !chat
+			&& !_storyId
+			&& !_data->isNull()
+			&& !_data->uploading()
+			&& !_data->extendedMediaPreview()
+			&& v::is<StorageFileLocation>(
+				_data->location(PhotoSize::Large).file().data)
+			&& !_data->inlineThumbnailBytes().isEmpty()
+			&& !Images::FromInlineBytes(_data->inlineThumbnailBytes()).isNull();
+		if (!defer) {
+			_dataMedia = std::move(active);
+			dataMediaCreated();
+		}
 	} else if (_data->inlineThumbnailBytes().isEmpty()
 		&& (_data->hasExact(PhotoSize::Small)
 			|| _data->hasExact(PhotoSize::Thumbnail))) {
@@ -300,6 +314,7 @@ bool Photo::hasHeavyPart() const {
 
 void Photo::unloadHeavyPart() {
 	stopAnimation();
+	_animation = nullptr;
 	_dataMedia = nullptr;
 	if (_spoiler) {
 		_spoiler->background = _spoiler->cornerCache = QImage();

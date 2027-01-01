@@ -1751,7 +1751,7 @@ release:
 win_asserts:
     SET ASSERTS=-force-asserts
 win:
-    """ + (('SET CONFIGURATIONS=-release\n    ') if 'skip-debug' in options else '') + removeDir('"%LIBS_DIR%\\Qt' + qt + '"') + """
+    """ + (('SET CONFIGURATIONS=-release\n    ') if 'skip-debug' in options else '') + removeDir('"%LIBS_DIR%\\Qt-' + qt + '"') + """
     SET MOZJPEG_DIR=%LIBS_DIR%\\mozjpeg
     SET ZLIB_LIBS_DIR=%LIBS_DIR%\\zlib
     SET WEBP_DIR=%LIBS_DIR%\\libwebp
