@@ -28,6 +28,7 @@
 #include "data/data_chat.h"
 #include "data/data_forum_topic.h"
 #include "data/data_search_controller.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_key.h"
@@ -39,6 +40,8 @@
 #include "main/session/send_as_peers.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
@@ -1051,7 +1054,8 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 	const auto group = item->history()->owner().groups().find(item);
 	const auto readItem = group ? group->items.back().get() : item;
 	if (!readItem->isHistoryEntry()
-		|| readItem->isLocal()
+		|| (readItem->isLocal()
+			&& !readItem->history()->peer->isSecretChat())
 		|| readItem->out()
 		|| readItem->isDeleted()
 		|| readItem->history()->peer->isSelf()) {
@@ -1097,12 +1101,43 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 	}, &st::menuIconShowInChat);
 }
 
+void AddSecretBurnAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<HistoryItem*> item) {
+	const auto session = &item->history()->session();
+	const auto peer = item->history()->peer->asSecretChat();
+	const auto chat = session->secretChats().chatByRawId(peer->rawId());
+	if (!chat
+		|| chat->state().state != SecretChats::State::Ready
+		|| chat->mediaTtl(item->id) <= 0
+		|| chat->mediaOpenReported(item->id)
+		|| (chat->mediaOpenAllowed(item->id)
+			&& AyuSettings::ghost(session).sendReadMessages())) {
+		return;
+	}
+	const auto weak = base::make_weak(chat);
+	const auto itemId = item->id;
+	menu->addAction(tr::ayu_ExpireMediaContextMenuText(tr::now), [=] {
+		if (weak) {
+			weak->post([=]() -> SecretChats::Task<> {
+				co_await weak->openTimedMedia(itemId, true);
+			});
+		}
+	}, &st::ayuMenuIconTTLAny);
+}
+
 void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+	if (item->history()->peer->isSecretChat()) {
+		const auto media = item->media();
+		if (!item->out() && media && (media->photo() || media->document())) {
+			AddSecretBurnAction(menu, item);
+		}
+		return;
+	}
 	if (!item->media()
 		|| item->media()->ttlSeconds() <= 0
 		|| item->out()
-		|| !item->hasUnreadMediaFlag()
-		|| item->history()->peer->isSecretChat()) {
+		|| !item->hasUnreadMediaFlag()) {
 		return;
 	}
 

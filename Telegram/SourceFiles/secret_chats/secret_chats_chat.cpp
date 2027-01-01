@@ -1075,7 +1075,11 @@ Task<bool> Chat::enqueueAndSend(
 	afterProtocolCommit([=] {
 		if (const auto pending = opByRandomId(randomId); pending
 			&& _state.state == State::Ready) {
+			const auto service = pending->service;
 			sendOp(*pending);
+			if (!service) {
+				reportReadAfterSending();
+			}
 		}
 	});
 	_protocol.defer([this, next = _state.outSeqNo]() -> Task<> {
@@ -2180,6 +2184,10 @@ int32 Chat::mediaTtl(MsgId msgId) const {
 	return cached ? cached->ttl : 0;
 }
 
+bool Chat::mediaOpenReported(MsgId msgId) const {
+	return _reportedMediaOpens.contains(msgId.bare);
+}
+
 bool Chat::mediaOpenAllowed(MsgId msgId) const {
 	const auto record = cachedHead(msgId.bare);
 	return record
@@ -2187,7 +2195,7 @@ bool Chat::mediaOpenAllowed(MsgId msgId) const {
 		&& Ttl::OnOpen(*record, [] {}) == Ttl::Open::Allow;
 }
 
-Task<bool> Chat::openTimedMedia(MsgId msgId) {
+Task<bool> Chat::openTimedMedia(MsgId msgId, bool forceReport) {
 	const auto index = co_await ensureHead(msgId.bare);
 	if (index < 0 || !recordAccessible(msgId)) {
 		co_return false;
@@ -2199,8 +2207,27 @@ Task<bool> Chat::openTimedMedia(MsgId msgId) {
 			co_return false;
 		}
 	}
+	const auto report = (_state.state == State::Ready)
+		&& (forceReport
+			|| AyuSettings::ghost(&session()).sendReadMessages());
+	const auto send = [&](Fn<Task<bool>()> storeChanges) -> Task<bool> {
+		const auto randomId = i->randomId;
+		const auto sent = co_await sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionReadMessages(
+				MTP_vector<MTPlong>(1, MTP_long(randomId))),
+			nullptr,
+			std::move(storeChanges));
+		if (sent) {
+			_reportedMediaOpens.emplace(msgId.bare);
+		}
+		co_return sent;
+	};
 	switch (Ttl::OnOpen(*i, [] {})) {
-	case Ttl::Open::Allow: co_return true;
+	case Ttl::Open::Allow:
+		if (forceReport && report && !i->out && i->ttl > 0) {
+			co_await send(nullptr);
+		}
+		co_return true;
 	case Ttl::Open::Deny: co_return false;
 	case Ttl::Open::Start: break;
 	}
@@ -2210,19 +2237,9 @@ Task<bool> Chat::openTimedMedia(MsgId msgId) {
 		head.destroyAt = deadline;
 		co_return co_await writeHead(head);
 	};
-	auto saved = false;
-	if (_state.state == State::Ready
-		&& AyuSettings::ghost(&session()).sendReadMessages()) {
-		saved = co_await sendServiceAction(
-			SecretApi::MTP_decryptedMessageActionReadMessages(
-			MTP_vector<MTPlong>(
-				QVector<MTPlong>{ MTP_long(
-				i->randomId) })),
-				nullptr,
-			write);
-	} else {
-		saved = co_await session().local().secretChatTransaction(write);
-	}
+	const auto saved = report
+		? co_await send(write)
+		: co_await session().local().secretChatTransaction(write);
 	if (!saved) {
 		co_return false;
 	}
@@ -2431,6 +2448,28 @@ void Chat::reportReadTill(TimeId date) {
 		_readTillDate = date;
 		sendReadReceipt(date);
 	}
+}
+
+void Chat::reportReadAfterSending() {
+	const auto &ghost = AyuSettings::ghost(&session());
+	if (ghost.sendReadMessages() || !ghost.markReadAfterAction()) {
+		return;
+	}
+	post([=]() -> Task<> {
+		const auto last = co_await queryHeads({
+			.filter = HeadFilter::Inbound,
+			.limit = 1,
+			.newestFirst = true,
+		});
+		if (last && !last->empty()) {
+			const auto date = last->front().date;
+			requestReadTill(
+				date,
+				MsgId(last->front().msgId),
+				base::unixtime::now());
+			reportReadTill(date);
+		}
+	});
 }
 
 Task<bool> Chat::requestResend(Resend::Range range) {

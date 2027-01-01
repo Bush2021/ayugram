@@ -208,6 +208,8 @@ hadn't accepted yet is closed, so start it again.
 - New Secret Chat in the side menu starts one from your contacts.
 - Don't Read Messages holds back read receipts in secret chats, including the one
   that starts the other side's self-destruct timer. Don't Send Typing covers them too.
+  Read on Interact marks the chat as read when you send a message, and Burn in the
+  menu of self-destructing media tells the other side that you opened it.
 - Link previews are off by default, because a preview sends the link you type to
   Telegram. Turn them on in Settings > Privacy and Security > Secret chats.
 - The profile page lists the photos, videos, files, links, music and voice messages of

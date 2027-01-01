@@ -177,13 +177,15 @@ public:
 		MsgId till,
 		TimeId observed);
 	void reportReadTill(TimeId date);
+	void reportReadAfterSending();
 	Task<Data::MessagesSlice> materializeAround(
 		MsgId around, int before, int after, Fn<bool()> valid = nullptr);
 	[[nodiscard]] Task<WindowBounds> materializedWindow() const;
 	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
 	[[nodiscard]] Task<MsgId> firstUnreadMsgId() const;
 	[[nodiscard]] bool mediaOpenAllowed(MsgId msgId) const;
-	Task<bool> openTimedMedia(MsgId msgId);
+	Task<bool> openTimedMedia(MsgId msgId, bool forceReport = false);
+	[[nodiscard]] bool mediaOpenReported(MsgId msgId) const;
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
 	[[nodiscard]] std::vector<HistoryRecord> records() const;
@@ -647,6 +649,7 @@ private:
 	base::flat_map<int64, uint64> _hiddenSentFiles;
 
 	TimeId _readTillDate = 0;
+	base::flat_set<int64> _reportedMediaOpens;
 	std::unique_ptr<SharedMedia> _sharedMedia;
 
 	rpl::lifetime _lifetime;
