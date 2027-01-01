@@ -34,6 +34,10 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace SecretChats {
+class GlobalSearch;
+} // namespace SecretChats
+
 namespace HistoryView {
 class TopBarWidget;
 class ContactStatus;
@@ -188,6 +192,7 @@ private:
 	void completeHashtag(QString tag);
 	void requestPublicPosts(bool fromStart);
 	void requestMessages(bool fromStart);
+	void searchSecretChats();
 	[[nodiscard]] not_null<SearchProcessState*> currentSearchProcess();
 
 	[[nodiscard]] bool computeSearchWithPostsPreview() const;
@@ -466,6 +471,7 @@ private:
 
 	Api::PeerSearch _peerSearch;
 	Api::SingleMessageSearch _singleMessageSearch;
+	const std::unique_ptr<SecretChats::GlobalSearch> _secretSearch;
 
 	std::vector<not_null<PeerData*>> _idSearchResults;
 	QString _idSearchQuery;

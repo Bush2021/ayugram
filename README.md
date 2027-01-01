@@ -212,6 +212,9 @@ hadn't accepted yet is closed, so start it again.
   Telegram. Turn them on in Settings > Privacy and Security > Secret chats.
 - The profile page lists the photos, videos, files, links, music and voice messages of
   the chat. Media that starts its self-destruct timer when opened isn't listed.
+- The search above the chat list also finds messages in secret chats, up to the 50
+  newest in each. They are searched on your device. Telegram gets the words you search
+  for, as in any search there.
 - Links open without Telegram's login token and follow Link Opening Rules.
 - Deleted messages are never saved.
 

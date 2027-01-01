@@ -262,6 +262,7 @@ public:
 	void withDhConfig(DhConfigUser done, Fn<void(const QString &)> fail);
 
 	[[nodiscard]] Chat *chatByRawId(int32 rawId) const;
+	[[nodiscard]] std::vector<not_null<Chat*>> chats() const;
 	[[nodiscard]] bool hasChats() const {
 		return !_chats.empty();
 	}

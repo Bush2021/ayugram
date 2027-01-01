@@ -118,6 +118,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/secret_chats/secret_chats_global_search.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/platform/base_platform_haptic.h"
 
@@ -328,7 +329,9 @@ Widget::Widget(
 	: nullptr)
 , _searchTimer([=] { search(); })
 , _peerSearch(&controller->session(), Api::PeerSearch::Type::WithSponsored)
-, _singleMessageSearch(&controller->session()) {
+, _singleMessageSearch(&controller->session())
+, _secretSearch(
+	std::make_unique<SecretChats::GlobalSearch>(&controller->session())) {
 	const auto makeChildListShown = [](PeerId peerId, float64 shown) {
 		return InnerWidget::ChildListShown{ peerId, shown };
 	};
@@ -3348,6 +3351,7 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 			const auto cached = i->second;
 			cancelSearchRequest();
 			searchReceived(fromStartType, cached, process, true);
+			searchSecretChats();
 			result = true;
 		}
 	} else if (_inner->searchResultsDropped()
@@ -3434,6 +3438,7 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 			requestMessages(true);
 		}
 		_inner->searchRequested(true);
+		searchSecretChats();
 	} else {
 		_inner->searchRequested(false);
 	}
@@ -3795,6 +3800,19 @@ void Widget::requestPublicPosts(bool fromStart) {
 	if (fromStart) {
 		_postsProcess.queries.emplace(_postsProcess.requestId, _searchQuery);
 	}
+}
+
+void Widget::searchSecretChats() {
+	if (_searchQueryTab != ChatSearchTab::MyMessages
+		|| (_searchQueryFilter != ChatTypeFilter::All
+			&& _searchQueryFilter != ChatTypeFilter::Private)) {
+		return;
+	}
+	_secretSearch->start(_searchQuery, [=](
+			SecretChats::FoundMessages found) {
+		_inner->secretSearchReceived(std::move(found));
+		listScrollUpdated();
+	});
 }
 
 void Widget::requestMessages(bool fromStart) {
@@ -5326,6 +5344,8 @@ void Widget::scrollToEntry(const RowDescriptor &entry) {
 
 void Widget::cancelSearchRequest() {
 	++_searchGeneration;
+	_secretSearch->cancel();
+	_inner->secretSearchReceived({});
 	session().api().request(base::take(_searchProcess.requestId)).cancel();
 	session().api().request(base::take(_migratedProcess.requestId)).cancel();
 	session().api().request(base::take(_postsProcess.requestId)).cancel();

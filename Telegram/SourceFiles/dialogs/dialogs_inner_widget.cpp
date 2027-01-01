@@ -5579,6 +5579,10 @@ void InnerWidget::searchReceived(
 			}
 		}
 	}
+	if (!toPreview && !type.migrated && !_secretFound.ids.empty()) {
+		mergeSecretResults(type.start);
+		fullCount += int(_secretFound.ids.size());
+	}
 	if (type.migrated) {
 		_searchedMigratedCount = fullCount;
 	} else if (!withPreview || !toPreview) {
@@ -5588,6 +5592,62 @@ void InnerWidget::searchReceived(
 	}
 
 	refresh();
+}
+
+void InnerWidget::secretSearchReceived(SecretChats::FoundMessages found) {
+	_secretFound = std::move(found);
+	if (_secretFound.ids.empty() || _state != WidgetState::Filtered) {
+		return;
+	}
+	mergeSecretResults(true);
+	_searchedCount += int(_secretFound.ids.size());
+	refresh();
+}
+
+void InnerWidget::mergeSecretResults(bool create) {
+	const auto rowAt = [&](int index) {
+		return base::in_range(index, 0, _searchResults.size())
+			? _searchResults[index].get()
+			: nullptr;
+	};
+	const auto selected = rowAt(_searchedSelected);
+	const auto pressed = rowAt(_searchedPressed);
+	auto rows = std::vector<std::unique_ptr<FakeRow>>();
+	if (create) {
+		auto added = base::flat_set<not_null<History*>>();
+		for (const auto &id : _secretFound.ids) {
+			const auto item = session().data().message(id);
+			if (!item
+				|| (!added.emplace(item->history()).second
+					&& uniqueSearchResults())) {
+				continue;
+			}
+			const auto shared = std::make_shared<FakeRow*>(nullptr);
+			rows.push_back(std::make_unique<FakeRow>(Key(), item, [=] {
+				repaintSearchResult(*shared, false);
+			}));
+			*shared = rows.back().get();
+		}
+	} else {
+		for (auto &row : _searchResults) {
+			if (row->item()->history()->peer->isSecretChat()) {
+				rows.push_back(std::move(row));
+			}
+		}
+		_searchResults.erase(
+			ranges::remove_if(_searchResults, [](const auto &row) {
+				return !row;
+			}),
+			end(_searchResults));
+	}
+	for (auto &row : rows) {
+		const auto i = ranges::find_if(_searchResults, [&](const auto &other) {
+			return other->item()->date() < row->item()->date();
+		});
+		_searchResults.insert(i, std::move(row));
+	}
+	_searchedSelected = FindSearchResult(_searchResults, selected);
+	_searchedPressed = FindSearchResult(_searchResults, pressed);
 }
 
 void InnerWidget::peerSearchReceived(Api::PeerSearchResult result) {

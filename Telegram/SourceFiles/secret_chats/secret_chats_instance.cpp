@@ -958,6 +958,15 @@ Chat *Instance::chatByRawId(int32 rawId) const {
 	return (i != end(_chats)) ? i->second.get() : nullptr;
 }
 
+std::vector<not_null<Chat*>> Instance::chats() const {
+	auto result = std::vector<not_null<Chat*>>();
+	result.reserve(_chats.size());
+	for (const auto &[id, chat] : _chats) {
+		result.push_back(chat.get());
+	}
+	return result;
+}
+
 void Instance::wipeChatMedia(
 		SecretChatId id,
 		const QString &mediaCachePath) {

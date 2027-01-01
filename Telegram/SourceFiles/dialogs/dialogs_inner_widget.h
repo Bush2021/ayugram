@@ -24,6 +24,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rp_widget.h"
 #include "ui/userpic_view.h"
 
+// AyuGram includes
+#include "ayu/features/secret_chats/secret_chats_global_search.h"
+
+
 class QPainter;
 
 namespace style {
@@ -151,6 +155,7 @@ public:
 		HistoryItem *inject,
 		SearchRequestType type,
 		int fullCount);
+	void secretSearchReceived(SecretChats::FoundMessages found);
 	void peerSearchReceived(Api::PeerSearchResult result);
 	void idSearchReceived(const std::vector<not_null<PeerData*>> &results);
 
@@ -608,6 +613,7 @@ private:
 	void clearPreviewResults();
 	void updateSelectedRow(Key key = Key());
 	void trackResultsHistory(not_null<History*> history);
+	void mergeSecretResults(bool create);
 
 	[[nodiscard]] QBrush currentBg() const;
 	[[nodiscard]] RowDescriptor computeChatPreviewRow() const;
@@ -766,6 +772,7 @@ private:
 	int _morePostsWidth = 0;
 	int _chatTypeFilterWidth = 0;
 
+	SecretChats::FoundMessages _secretFound;
 	std::vector<std::unique_ptr<FakeRow>> _searchResults;
 	int _searchedCount = 0;
 	int _searchedMigratedCount = 0;
