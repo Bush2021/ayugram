@@ -14,7 +14,6 @@
 #include "ayu/ui/toasts.h"
 #include "ayu/features/link_preview/link_preview_rules.h"
 #include "ayu/features/registration_date/registration_date.h"
-#include "ayu/secret/secret_chats.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
 #include "ayu/ayu_worker.h"
@@ -38,6 +37,7 @@
 #include "data/data_photo_media.h"
 #include "data/data_poll.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_streaming.h"
 #include "data/data_user.h"
@@ -52,6 +52,8 @@
 #include "main/main_session.h"
 #include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/streamed_file_downloader.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
@@ -540,7 +542,11 @@ void readHistory(not_null<HistoryItem*> message) {
 	const auto history = message->history();
 	const auto tillId = message->id;
 	if (const auto secret = history->peer->asSecretChat()) {
-		history->session().ayuSecret().readInbox(secret, tillId, true);
+		const auto secretChats = &history->session().secretChats();
+		secretChats->readHistoryTill(secret, message);
+		if (const auto chat = secretChats->chatByRawId(secret->rawId())) {
+			chat->reportReadTill(message->date());
+		}
 		return;
 	}
 
@@ -1797,7 +1803,8 @@ void applyGhostScheduling(
 	const auto replyTo = action.replyTo.messageId
 		? session->data().message(action.replyTo.messageId)
 		: nullptr;
-	if ((replyTo && replyTo->isEphemeral())
+	if (history->peer->isSecretChat()
+		|| (replyTo && replyTo->isEphemeral())
 		|| hasPrivateCommand(history, text)) {
 		return;
 	}

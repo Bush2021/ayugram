@@ -112,6 +112,7 @@ void PostPhoto(
 		.type = SendMediaType::Photo,
 	});
 	file->to.options.silent = step->silent;
+	file->to.options.silentResolved = true;
 	file->photoThumbs.emplace(
 		'y',
 		PreparedPhotoThumb{ .image = image, .bytes = bytes });
@@ -436,6 +437,7 @@ void Forward(
 			message.textWithTags = comment;
 			message.action.clearDraft = false;
 			message.action.options.silent = silent;
+			message.action.options.silentResolved = true;
 			message.action.replyTo.messageId = commentReply;
 			const auto sent = crl::guard(&peer->session(), [=](bool ok) {
 				if (ok) {

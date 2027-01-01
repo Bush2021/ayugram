@@ -175,6 +175,7 @@ public:
 		std::optional<TimeId> date,
 		MsgId till,
 		TimeId observed);
+	void reportReadTill(TimeId date);
 	Task<Data::MessagesSlice> materializeAround(
 		MsgId around, int before, int after, Fn<bool()> valid = nullptr);
 	[[nodiscard]] Task<WindowBounds> materializedWindow() const;

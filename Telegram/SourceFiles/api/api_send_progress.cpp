@@ -89,7 +89,8 @@ void SendProgressManager::update(
 			_stopTypingHistory = history;
 			_stopTypingTimer.callOnce(kCancelTypingActionTimeout);
 		}
-		if (updated(key, doing)) {
+		if (AyuSettings::ghost(_session).sendUploadProgress()
+			&& updated(key, doing)) {
 			secret->session().secretChats().sendTyping(secret, doing);
 		}
 		return;

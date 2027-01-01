@@ -1072,7 +1072,10 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 		}
 		readHistory(readItem);
 		const auto media = readItem->media();
-		if (media && media->ttlSeconds() <= 0 && !readItem->out()) {
+		if (media
+			&& media->ttlSeconds() <= 0
+			&& !readItem->out()
+			&& !history->peer->isSecretChat()) {
 			const auto ids = MTP_vector<MTPint>(1, MTP_int(readItem->id));
 			auto &api = history->session().api();
 			if (const auto channel = history->peer->asChannel()) {
@@ -1098,7 +1101,8 @@ void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 	if (!item->media()
 		|| item->media()->ttlSeconds() <= 0
 		|| item->out()
-		|| !item->hasUnreadMediaFlag()) {
+		|| !item->hasUnreadMediaFlag()
+		|| item->history()->peer->isSecretChat()) {
 		return;
 	}
 
