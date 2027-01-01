@@ -221,6 +221,8 @@ hadn't accepted yet is closed, so start it again.
   as read. A chat that is already open has no preview.
 - Translate works when the translator is not Telegram. The text you translate goes to the
   service you chose.
+- "Hide names in notifications", in the secret chat settings, leaves the name and the
+  photo out of their notifications. It is off by default.
 - Links open without Telegram's login token and follow Link Opening Rules.
 - Deleted messages are never saved.
 

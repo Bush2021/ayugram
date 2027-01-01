@@ -10487,6 +10487,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_UpdateAyuGram" = "Update AyuGram";
 "ayu_UtilityRestartRequired" = "The app will close in 5 seconds.";
 "ayu_NewSecretChat" = "New Secret Chat";
+"ayu_HideSecretChatNamesInNotifications" = "Hide names in notifications";
 "ayu_CommonMessages" = "Messages in Common Groups";
 "ayu_CommonMessagesEmpty" = "No recent messages from this user in your common groups.";
 "ayu_UpdateChannel" = "Update channel";

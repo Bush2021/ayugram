@@ -20,6 +20,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_settings.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Settings {
 namespace {
 
@@ -94,6 +98,22 @@ void BuildSecretChatsOptions(SectionBuilder &builder) {
 				value);
 			Core::App().saveSettingsDelayed();
 		}, linkPreviews->lifetime());
+	}
+	const auto hideNames = builder.addButton({
+		.id = u"ayu/hideSecretChatNamesInNotifications"_q,
+		.title = tr::ayu_HideSecretChatNamesInNotifications(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(AyuSettings::getInstance()
+			.hideSecretChatNamesInNotifications()),
+		.keywords = { u"secret"_q, u"name"_q, u"notifications"_q },
+		.highlight = { .rippleShape = true },
+	});
+	if (hideNames) {
+		hideNames->toggledChanges(
+		) | rpl::on_next([](bool value) {
+			AyuSettings::getInstance()
+				.setHideSecretChatNamesInNotifications(value);
+		}, hideNames->lifetime());
 	}
 }
 

@@ -1378,7 +1378,11 @@ Manager::DisplayOptions Manager::getNotificationOptions(
 
 	auto result = DisplayOptions();
 	result.hideNameAndPhoto = hideEverything
-		|| (view > Core::Settings::NotifyView::ShowName);
+		|| (view > Core::Settings::NotifyView::ShowName)
+		|| (peer
+			&& peer->isSecretChat()
+			&& AyuSettings::getInstance()
+				.hideSecretChatNamesInNotifications());
 	result.hideMessageText = hideEverything
 		|| (view > Core::Settings::NotifyView::ShowPreview)
 		|| (peer && peer->isSecretChat());

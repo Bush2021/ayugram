@@ -1082,6 +1082,12 @@ void AyuSettings::setShowNewSecretChatInDrawer(bool val) {
 	save();
 }
 
+void AyuSettings::setHideSecretChatNamesInNotifications(bool val) {
+	if (_hideSecretChatNamesInNotifications.current() == val) return;
+	_hideSecretChatNamesInNotifications = val;
+	save();
+}
+
 void AyuSettings::setShowContactsInDrawer(bool val) {
 	if (_showContactsInDrawer.current() == val) return;
 	_showContactsInDrawer = val;
@@ -1451,6 +1457,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showNewGroupInDrawer", s._showNewGroupInDrawer.current()},
 		{"showNewChannelInDrawer", s._showNewChannelInDrawer.current()},
 		{"showNewSecretChatInDrawer", s._showNewSecretChatInDrawer.current()},
+		{"hideSecretChatNamesInNotifications", s._hideSecretChatNamesInNotifications.current()},
 		{"showContactsInDrawer", s._showContactsInDrawer.current()},
 		{"showCallsInDrawer", s._showCallsInDrawer.current()},
 		{"showSavedMessagesInDrawer", s._showSavedMessagesInDrawer.current()},
@@ -1587,6 +1594,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showNewGroupInDrawer = ValueOr(j, "showNewGroupInDrawer", defaults._showNewGroupInDrawer.current());
 	s._showNewChannelInDrawer = ValueOr(j, "showNewChannelInDrawer", defaults._showNewChannelInDrawer.current());
 	s._showNewSecretChatInDrawer = ValueOr(j, "showNewSecretChatInDrawer", defaults._showNewSecretChatInDrawer.current());
+	s._hideSecretChatNamesInNotifications = ValueOr(j, "hideSecretChatNamesInNotifications", defaults._hideSecretChatNamesInNotifications.current());
 	s._showContactsInDrawer = ValueOr(j, "showContactsInDrawer", defaults._showContactsInDrawer.current());
 	s._showCallsInDrawer = ValueOr(j, "showCallsInDrawer", defaults._showCallsInDrawer.current());
 	s._showSavedMessagesInDrawer = ValueOr(j, "showSavedMessagesInDrawer", defaults._showSavedMessagesInDrawer.current());

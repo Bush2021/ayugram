@@ -401,6 +401,7 @@ public:
 	[[nodiscard]] bool showNewGroupInDrawer() const { return _showNewGroupInDrawer.current(); }
 	[[nodiscard]] bool showNewChannelInDrawer() const { return _showNewChannelInDrawer.current(); }
 	[[nodiscard]] bool showNewSecretChatInDrawer() const { return _showNewSecretChatInDrawer.current(); }
+	[[nodiscard]] bool hideSecretChatNamesInNotifications() const { return _hideSecretChatNamesInNotifications.current(); }
 	[[nodiscard]] bool showContactsInDrawer() const { return _showContactsInDrawer.current(); }
 	[[nodiscard]] bool showCallsInDrawer() const { return _showCallsInDrawer.current(); }
 	[[nodiscard]] bool showSavedMessagesInDrawer() const { return _showSavedMessagesInDrawer.current(); }
@@ -508,6 +509,7 @@ public:
 	void setShowNewGroupInDrawer(bool val);
 	void setShowNewChannelInDrawer(bool val);
 	void setShowNewSecretChatInDrawer(bool val);
+	void setHideSecretChatNamesInNotifications(bool val);
 	void setShowContactsInDrawer(bool val);
 	void setShowCallsInDrawer(bool val);
 	void setShowSavedMessagesInDrawer(bool val);
@@ -810,6 +812,7 @@ private:
 	rpl::variable<bool> _showNewGroupInDrawer = true;
 	rpl::variable<bool> _showNewChannelInDrawer = true;
 	rpl::variable<bool> _showNewSecretChatInDrawer = true;
+	rpl::variable<bool> _hideSecretChatNamesInNotifications = false;
 	rpl::variable<bool> _showContactsInDrawer = true;
 	rpl::variable<bool> _showCallsInDrawer = true;
 	rpl::variable<bool> _showSavedMessagesInDrawer = true;
