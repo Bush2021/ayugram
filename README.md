@@ -219,6 +219,8 @@ hadn't accepted yet is closed, so start it again.
   for, as in any search there.
 - Hold a secret chat in the list, or click it with Alt, to preview it without marking it
   as read. A chat that is already open has no preview.
+- Translate works when the translator is not Telegram. The text you translate goes to the
+  service you chose.
 - Links open without Telegram's login token and follow Link Opening Rules.
 - Deleted messages are never saved.
 

@@ -71,6 +71,13 @@ std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 	return CreateMTProtoTranslateProvider(session, std::move(ref));
 }
 
+bool CanTranslateFrom(not_null<PeerData*> peer) {
+	const auto urlTemplate = OptionTranslateUrlTemplate.value();
+	return !peer->isSecretChat()
+		|| urlTemplate.contains(u"%q"_q)
+		|| (ResolveTranslateProvider() != TranslationProvider::Telegram);
+}
+
 TranslateProviderRequest PrepareTranslateProviderRequest(
 		not_null<TranslateProvider*> provider,
 		not_null<PeerData*> peer,

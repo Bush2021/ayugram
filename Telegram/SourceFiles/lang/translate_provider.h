@@ -22,6 +22,8 @@ namespace Ui {
 	not_null<Main::Session*> session,
 	Fn<QString()> ref = nullptr);
 
+[[nodiscard]] bool CanTranslateFrom(not_null<PeerData*> peer);
+
 [[nodiscard]] TranslateProviderRequest PrepareTranslateProviderRequest(
 	not_null<TranslateProvider*> provider,
 	not_null<PeerData*> peer,

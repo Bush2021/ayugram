@@ -134,6 +134,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/markdown_copy/markdown_copy.h"
 #include "ayu/ui/context_menu/context_menu.h"
+#include "lang/translate_provider.h"
 
 
 namespace HistoryView {
@@ -1998,7 +1999,7 @@ void FillContextMenuItems(
 	}
 	if (request.overSelection
 		&& view
-		&& !view->history()->peer->isSecretChat()
+		&& Ui::CanTranslateFrom(view->history()->peer)
 		&& !Ui::SkipTranslate(
 			&list->session(),
 			list->getSelectedText().rich)) {
@@ -2100,7 +2101,7 @@ void FillContextMenuItems(
 					.append(item->originalText()))
 				: item->originalText();
 			if ((!item->translation() || !item->history()->translatedTo())
-				&& !item->history()->peer->isSecretChat()
+				&& Ui::CanTranslateFrom(item->history()->peer)
 				&& !translate.text.isEmpty()
 				&& !Ui::SkipTranslate(&list->session(), translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {

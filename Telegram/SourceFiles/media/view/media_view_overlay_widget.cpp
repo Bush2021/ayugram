@@ -143,6 +143,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "lang/translate_provider.h"
 
 
 namespace Media {
@@ -2391,7 +2392,10 @@ void OverlayWidget::fillContextMenuActions(
 			[=] { showInFolder(); },
 			&st::mediaMenuIconShowInFolder);
 	}
-	if (_session && !_stories && !_recognitionResult.items.empty()) {
+	if (_session
+		&& !_stories
+		&& !_recognitionResult.items.empty()
+		&& (!_history || Ui::CanTranslateFrom(_history->peer))) {
 		auto spans = _recognition.spans();
 		const auto selected = !spans.empty();
 		if (position && !activeRecognition().hasSelection()) {
