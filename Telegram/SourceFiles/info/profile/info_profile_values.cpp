@@ -625,9 +625,6 @@ rpl::producer<int> SharedMediaCountValue(
 		PeerId monoforumPeerId,
 		PeerData *migrated,
 		Storage::SharedMediaType type) {
-	if (peer->isSecretChat()) {
-		return rpl::single(0);
-	}
 	auto aroundId = 0;
 	auto limit = 0;
 	auto updated = SharedMediaMergedViewer(

@@ -20,6 +20,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "storage/storage_facade.h"
 
+// AyuGram includes
+#include "ayu/features/secret_chats/secret_chats_shared_media.h"
+
+
 namespace {
 
 using Type = Storage::SharedMediaType;
@@ -110,6 +114,13 @@ rpl::producer<SparseIdsSlice> SharedMediaViewer(
 	Expects(IsServerMsgId(key.messageId) || (key.messageId == 0));
 	Expects((key.messageId != 0) || (limitBefore == 0 && limitAfter == 0));
 
+	if (peerIsSecretChat(key.peerId)) {
+		return SecretChats::SharedMediaViewer(
+			session,
+			key,
+			limitBefore,
+			limitAfter);
+	}
 	key = SharedMediaLoadableKey(key);
 	return [=](auto consumer) {
 		auto lifetime = rpl::lifetime();

@@ -15,6 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_search_text.h"
 #include "storage/storage_account.h"
 
+// AyuGram includes
+#include "ayu/features/secret_chats/secret_chats_shared_media.h"
+
+
 namespace SecretChats {
 [[nodiscard]] bool Searchable(const HistoryRecord &record, TimeId now) {
 	return !record.ttlChange
@@ -94,6 +98,16 @@ void Chat::invalidateSearchCache() {
 	_searchOwner = 0;
 	_searchHidden = std::vector<int64>();
 	_searchQuery.reset();
+	if (_sharedMedia) {
+		_sharedMedia->changed();
+	}
+}
+
+SharedMedia &Chat::sharedMedia() {
+	if (!_sharedMedia) {
+		_sharedMedia = std::make_unique<SharedMedia>(this);
+	}
+	return *_sharedMedia;
 }
 
 } // namespace SecretChats

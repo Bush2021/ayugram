@@ -479,6 +479,7 @@ void Controller::updateSearchControllers(
 		? _section.mediaType()
 		: Section::MediaType::kCount;
 	const auto hasMediaSearch = isMedia
+		&& !(_key.peer() && _key.peer()->isSecretChat())
 		&& (SharedMediaAllowSearch(mediaType)
 			|| (type == Type::GlobalMedia
 				&& mediaType == Section::MediaType::RoundVoiceFile));

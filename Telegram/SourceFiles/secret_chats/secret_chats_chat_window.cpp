@@ -19,6 +19,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_lifetime.h"
 #include "storage/storage_account.h"
 
+// AyuGram includes
+#include "ayu/features/secret_chats/secret_chats_shared_media.h"
+
+
 namespace SecretChats {
 namespace {
 
@@ -152,7 +156,8 @@ void Chat::registerArrivedIndex(int index) {
 		if (const auto item = session().data().message(
 				_peer->id,
 				MsgId(_history[i].msgId))) {
-			if (item->isSending()) {
+			if (item->isSending()
+				|| (_sharedMedia && _sharedMedia->keep(item->id.bare))) {
 				return false;
 			}
 			item->destroy();
@@ -282,13 +287,18 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 	});
 	for (const auto &id : remove) {
 		if (const auto item = data.message(id)) {
+			if (_sharedMedia && _sharedMedia->keep(id.msg.bare)) {
+				item->removeMainView();
+				continue;
+			}
 			item->destroy();
 		}
 	}
 	ranges::sort(uploading);
 	std::erase_if(_history, [&](HistoryRecord &record) {
 		if (ranges::binary_search(ids, record.msgId)
-			|| ranges::binary_search(uploading, record.msgId)) {
+			|| ranges::binary_search(uploading, record.msgId)
+			|| (_sharedMedia && _sharedMedia->keep(record.msgId))) {
 			return false;
 		}
 		if (record.payloadUnreadable) {

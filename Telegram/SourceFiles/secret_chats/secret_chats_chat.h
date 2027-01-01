@@ -67,6 +67,7 @@ struct DhConfig;
 struct MaterializedMedia;
 
 struct SentChange;
+class SharedMedia;
 
 class Chat final : public base::has_weak_ptr {
 public:
@@ -232,6 +233,8 @@ public:
 		}
 	}
 
+	[[nodiscard]] SharedMedia &sharedMedia();
+
 	void sendTyping(bool typing);
 
 	void applyTyping();
@@ -243,6 +246,7 @@ public:
 
 private:
 	friend struct Core::SecretChatsSelftests::Access;
+	friend class SharedMedia;
 
 	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] not_null<History*> history() const;
@@ -643,6 +647,7 @@ private:
 	base::flat_map<int64, uint64> _hiddenSentFiles;
 
 	TimeId _readTillDate = 0;
+	std::unique_ptr<SharedMedia> _sharedMedia;
 
 	rpl::lifetime _lifetime;
 

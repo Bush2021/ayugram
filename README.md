@@ -210,6 +210,8 @@ hadn't accepted yet is closed, so start it again.
   that starts the other side's self-destruct timer. Don't Send Typing covers them too.
 - Link previews are off by default, because a preview sends the link you type to
   Telegram. Turn them on in Settings > Privacy and Security > Secret chats.
+- The profile page lists the photos, videos, files, links, music and voice messages of
+  the chat. Media that starts its self-destruct timer when opened isn't listed.
 - Links open without Telegram's login token and follow Link Opening Rules.
 - Deleted messages are never saved.
 

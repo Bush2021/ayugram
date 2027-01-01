@@ -2342,7 +2342,9 @@ void OverlayWidget::fillContextMenuActions(
 			[=] { saveCancel(); },
 			&st::mediaMenuIconCancel);
 	}
-	if (_message && _message->isRegular()) {
+	if (_message
+		&& (_message->isRegular()
+			|| peerIsSecretChat(_message->fullId().peer))) {
 		addAction(
 			tr::lng_context_to_msg(tr::now),
 			[=] { toMessage(); },
@@ -2725,10 +2727,7 @@ void OverlayWidget::fillContextMenuActions(
 
 auto OverlayWidget::computeOverviewType() const
 -> std::optional<SharedMediaType> {
-	if (_instantViewMediaData
-		|| (_history && _history->peer->isSecretChat())
-		|| (_photo && _photo->isSecret())
-		|| (_document && _document->isSecretFile())) {
+	if (_instantViewMediaData) {
 		return std::nullopt;
 	}
 	if (const auto mediaType = sharedMediaType()) {
@@ -4161,6 +4160,7 @@ auto OverlayWidget::sharedMediaKey() const -> std::optional<SharedMediaKey> {
 		};
 	};
 	if (!_message->isRegular()
+		&& !peerIsSecretChat(_message->fullId().peer)
 		&& (!isScheduled || _message->isSending() || _message->hasFailed())) {
 		return std::nullopt;
 	}

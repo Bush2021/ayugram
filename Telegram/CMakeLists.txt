@@ -283,6 +283,8 @@ set(ayugram_files
         ayu/features/registration_date/registration_date.h
         ayu/features/settings_backup/settings_backup.cpp
         ayu/features/settings_backup/settings_backup.h
+        ayu/features/secret_chats/secret_chats_shared_media.cpp
+        ayu/features/secret_chats/secret_chats_shared_media.h
         ayu/features/secret_chats_import/legacy_secret_chats.cpp
         ayu/features/secret_chats_import/legacy_secret_chats.h
         ayu/features/secret_chats_import/secret_chats_convert.cpp

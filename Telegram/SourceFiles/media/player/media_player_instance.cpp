@@ -148,6 +148,7 @@ void SaveLastPlaybackPosition(
 
 bool IsRealPlaybackContext(not_null<const HistoryItem*> item) {
 	return item->isRegular()
+		|| peerIsSecretChat(item->fullId().peer)
 		|| (item->isScheduled() && !item->isSending() && !item->hasFailed())
 		|| item->isSavedMusicItem();
 }
@@ -360,7 +361,10 @@ void Instance::setSession(not_null<Data*> data, Main::Session *session) {
 		session->data().itemRemoved(
 		) | rpl::filter([=](not_null<const HistoryItem*> item) {
 			const auto document = data->current.audio();
+			const auto secret = item->history()->peer->asSecretChat();
 			return (data->current.contextId() == item->fullId())
+				&& (!secret
+					|| !session->secretChats().replacingHistoryWindow(secret))
 				&& (IsRealPlaybackContext(item)
 					|| (document && document->isVideoMessage()));
 		}) | rpl::on_next([=] {
@@ -558,7 +562,8 @@ auto Instance::playlistOtherKey(not_null<const Data*> data) const
 		return {};
 	}
 	const auto item = data->history->owner().message(contextId);
-	if (!item || !item->isRegular()) {
+	if (!item
+		|| (!item->isRegular() && !peerIsSecretChat(contextId.peer))) {
 		return {};
 	}
 
