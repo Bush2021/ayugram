@@ -19,7 +19,18 @@ RULES = [
 		'user scheduled.'),
 	(r'silentByDefault|sendSilent\(|[.>]silent\b',
 		'Ghost Mode can send without sound by default, which turns the '
-		'"silent" choice and its label around.'),
+		'"silent" choice and its label around. ShouldSendSilent() on a '
+		'choice that it already made turns it back: set silentResolved.'),
+	(r'MTP\w+_(Read|Report|Received|Set\w*Typing|UpdateStatus)\w*\(',
+		'Ghost Mode stops read receipts, typing and reports, also those of '
+		'a new kind of chat.'),
+	(r'\bOpenUrl\(',
+		'A link from a message goes through getLinkToOpen() and '
+		'AyuUrlHandlers::IsUnsafeExternalUrl() before it is opened.'),
+	(r'getTextWithAppliedMarkdown\(|[.>]clearSelectionRequest\(',
+		'A new chat section needs what the others have from this fork: '
+		'TextSpacing::ForSending() on the text, and the message shot and '
+		'select between buttons of the top bar.'),
 	(r'forwardMessages\(|HistoryItemsList|allowsForward\(',
 		'Some messages can be forwarded only through AyuForward. A new way '
 		'to forward has to use it or not be offered for them.'),
