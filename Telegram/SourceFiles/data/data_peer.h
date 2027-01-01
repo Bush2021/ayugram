@@ -20,6 +20,7 @@ class PeerData;
 class UserData;
 class ChatData;
 class ChannelData;
+class SecretChatData;
 
 enum class ChatRestriction;
 
@@ -272,6 +273,12 @@ public:
 	[[nodiscard]] bool isChannel() const {
 		return peerIsChannel(id);
 	}
+	[[nodiscard]] bool isSecretChat() const {
+		return peerIsSecretChat(id);
+	}
+	[[nodiscard]] bool isOneOnOne() const {
+		return isUser() || isSecretChat();
+	}
 	[[nodiscard]] bool isBot() const;
 	[[nodiscard]] bool isSelf() const;
 	[[nodiscard]] bool isVerified() const;
@@ -360,6 +367,13 @@ public:
 	[[nodiscard]] const ChannelData *asChannelOrMigrated() const;
 	[[nodiscard]] ChannelData *asMonoforum();
 	[[nodiscard]] const ChannelData *asMonoforum() const;
+	[[nodiscard]] SecretChatData *asSecretChat();
+	[[nodiscard]] const SecretChatData *asSecretChat() const;
+
+	[[nodiscard]] UserData *secretChatUser() const;
+
+	[[nodiscard]] UserData *asOneOnOne();
+	[[nodiscard]] const UserData *asOneOnOne() const;
 
 	[[nodiscard]] ChatData *migrateFrom() const;
 	[[nodiscard]] ChannelData *migrateTo() const;
@@ -405,6 +419,10 @@ public:
 		bool hasVideo);
 	void setUserpicPhoto(const MTPPhoto &data);
 
+	void prepareUserpic(
+		Ui::PeerUserpicView &view,
+		int size,
+		Ui::PeerUserpicShape shape) const;
 	void paintUserpic(
 		QPainter &p,
 		Ui::PeerUserpicView &view,

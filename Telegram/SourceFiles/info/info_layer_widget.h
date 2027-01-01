@@ -19,7 +19,8 @@ namespace Info {
 class Memento;
 class MoveMemento;
 class WrapWidget;
-class TopBar;
+class SettingsTransition;
+class WideSettings;
 
 class LayerWidget
 	: public Ui::LayerWidget
@@ -77,6 +78,9 @@ private:
 
 	not_null<Window::SessionController*> _controller;
 	object_ptr<WrapWidget> _contentWrap;
+	std::unique_ptr<WideSettings> _wide;
+	std::unique_ptr<SettingsTransition> _transition;
+	rpl::lifetime _heightLifetime;
 
 	int _desiredHeight = 0;
 	int _contentWrapHeight = 0;

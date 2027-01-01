@@ -217,7 +217,8 @@ Photo::Photo(
 	? std::make_unique<MediaSpoiler>()
 	: nullptr)
 , _sensitiveSpoiler(realParent->isMediaSensitive() ? 1 : 0)
-, _ttlCover(realParent->isTtlCoveredMedia() ? 1 : 0) {
+, _ttlCover(realParent->isTtlCoveredMedia() ? 1 : 0)
+, _secretCover(realParent->isSecretCoveredMedia() ? 1 : 0) {
 	create(realParent->fullId());
 }
 
@@ -500,9 +501,15 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 	const auto ttlCovered = _ttlCover
 		&& _spoiler
 		&& !_spoiler->revealed;
+	const auto secretCovered = _secretCover
+		&& _spoiler
+		&& !_spoiler->revealed;
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
-		&& (radial || (!loaded && !_data->loading()) || ttlCovered);
+		&& (radial
+			|| (!loaded && !_data->loading())
+			|| ttlCovered
+			|| secretCovered);
 	if (paintInCenter || showEnlarge) {
 		p.setPen(Qt::NoPen);
 		if (context.selected()) {
@@ -535,7 +542,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		p.setOpacity(radialOpacity);
 		if (radial || _data->loading()) {
 			sti->historyFileThumbCancel.paintInCenter(p, inner);
-		} else if (ttlCovered) {
+		} else if (ttlCovered || secretCovered) {
 			paintTtlFire(p, inner);
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
 		} else {
@@ -545,7 +552,9 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		if (radial) {
 			QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 			_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);
-		} else if (ttlCovered && !_data->loading()) {
+		} else if ((ttlCovered
+			|| secretCovered)
+			&& !_data->loading()) {
 			paintTtlCountdown(
 				p,
 				inner,
@@ -558,7 +567,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 			return spoilerTagBackground();
 		});
 	}
-	if (ttlCovered && !mediaEditor) {
+	if ((ttlCovered || secretCovered) && !mediaEditor) {
 		PaintTtlLabel(
 			p,
 			QPoint(paintx, painty),
@@ -1009,12 +1018,16 @@ void Photo::drawGrouped(
 	const auto ttlCovered = _ttlCover
 		&& _spoiler
 		&& !_spoiler->revealed;
+	const auto secretCovered = _secretCover
+		&& _spoiler
+		&& !_spoiler->revealed;
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
 		&& (radial
 			|| (!loaded && !_data->loading())
 			|| _data->waitingForAlbum()
-			|| ttlCovered);
+			|| ttlCovered
+			|| secretCovered);
 	if (paintInCenter && !AyuFeatures::MessageShot::isTakingShot()) {
 		const auto radialOpacity = radial
 			? _animation->radial.opacity()
@@ -1055,7 +1068,7 @@ void Photo::drawGrouped(
 			? &sti->historyFileThumbCancel
 			: nullptr;
 		p.setOpacity(backOpacity);
-		const auto ttlIdle = ttlCovered
+		const auto ttlIdle = (ttlCovered || secretCovered)
 			&& !radial
 			&& !_data->loading()
 			&& !_data->waitingForAlbum();

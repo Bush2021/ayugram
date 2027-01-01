@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_limits_box.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/report_messages_box.h"
+#include "boxes/secret_chat_ttl_box.h"
 #include "boxes/select_future_owner_box.h"
 #include "boxes/share_box.h"
 #include "boxes/star_gift_box.h"
@@ -70,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_archive.h"
@@ -105,13 +107,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_mute.h"
 #include "menu/menu_ttl_validator.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_box.h"
+#include "secret_chats/secret_chats_discard.h"
+#include "secret_chats/secret_chats_forward.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/settings_common.h"
 #include "support/support_helper.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/feature_list.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
@@ -356,6 +362,7 @@ private:
 	void addNewContact();
 	void addShareContact();
 	void addEditContact();
+	void addStartSecretChat();
 	void addBotToGroup();
 	void addNewMembers();
 	void addDeleteContact();
@@ -467,6 +474,16 @@ void TogglePinnedThread(
 
 	owner->setChatPinned(entry, FilterId(), isPinned);
 	if (const auto history = entry->asHistory()) {
+		if (history->peer->isSecretChat()) {
+			owner->notifyPinnedDialogsOrderUpdated();
+			if (onToggled) {
+				onToggled();
+			}
+			if (isPinned) {
+				controller->content()->dialogsToUp();
+			}
+			return;
+		}
 		const auto flags = isPinned
 			? MTPmessages_ToggleDialogPin::Flag::f_pinned
 			: MTPmessages_ToggleDialogPin::Flag(0);
@@ -663,21 +680,28 @@ void Filler::addInfo() {
 			: tr::lng_context_view_topic(tr::now))
 		: (infoPeer->isChat() || infoPeer->isMegagroup())
 		? tr::lng_context_view_group(tr::now)
-		: infoPeer->isUser()
+		: infoPeer->asOneOnOne()
 		? tr::lng_context_view_profile(tr::now)
 		: (channel && channel->isCommunity())
 		? tr::lng_context_view_community(tr::now)
 		: tr::lng_context_view_channel(tr::now);
-	_addAction(text, [=] {
-		if (const auto strong = weak.get()) {
-			if (base::IsCtrlPressed()) {
-				controller->uiShow()->showBox(
-					PrepareShortInfoBox(infoPeer, controller));
-			} else {
-				controller->showPeerInfo(strong);
+	_addAction(
+		text,
+		[=] {
+			if (const auto strong = weak.get()) {
+				if (base::IsCtrlPressed()) {
+					controller->uiShow()->showBox(
+						PrepareShortInfoBox(
+							infoPeer,
+							controller));
+				} else {
+					controller->showPeerInfo(strong);
+				}
 			}
-		}
-	}, infoPeer->isUser() ? &st::menuIconProfile : &st::menuIconInfo);
+		},
+		infoPeer->asOneOnOne()
+			? &st::menuIconProfile
+			: &st::menuIconInfo);
 }
 
 void Filler::addPostStory() {
@@ -932,7 +956,9 @@ void Filler::addDeleteChat() {
 		return;
 	}
 	_addAction({
-		.text = ((_peer->isUser() || _sublist)
+		.text = ((_peer->isUser()
+			|| _peer->isSecretChat()
+			|| _sublist)
 			? tr::lng_profile_delete_conversation(tr::now)
 			: tr::lng_profile_clear_and_exit(tr::now)),
 		.handler = (_sublist
@@ -1156,6 +1182,16 @@ void Filler::addTranslate() {
 }
 
 void Filler::addReport() {
+	if (const auto secretChat = _peer->asSecretChat()) {
+		if (_topic || !SecretChats::CanReportSpam(secretChat)) {
+			return;
+		}
+		const auto controller = _controller;
+		_addAction(tr::lng_report_spam(tr::now), [=] {
+			SecretChats::ShowReportSecretChatBox(controller, secretChat);
+		}, &st::menuIconReport);
+		return;
+	}
 	const auto chat = _peer->asChat();
 	const auto channel = _peer->asChannel();
 	if (_topic
@@ -1190,6 +1226,59 @@ void Filler::addNewContact() {
 		tr::lng_info_add_as_contact(tr::now),
 		edit,
 		&st::menuIconInvite);
+}
+
+void Filler::addStartSecretChat() {
+	const auto user = _peer->asUser();
+	if (!user
+		|| user->isSelf()
+		|| user->isInaccessible()
+		|| user->isBot()
+		|| user->isServiceUser()) {
+		return;
+	}
+	const auto controller = _controller;
+	const auto start = [=] {
+		const auto sure = [=](Fn<void()> &&close) {
+			close();
+			const auto opened = [=](
+				not_null<SecretChatData*> chat) {
+				controller->showPeerHistory(chat->id);
+			};
+			const auto failed = [=](const QString &error) {
+				if (!user->session().secretChats().updatesAllowed()) {
+					SecretChats::ShowLockedBox(controller);
+				} else {
+					controller->showToast(error);
+				}
+			};
+			user->session().secretChats().postUserAction([
+				user,
+				done = crl::guard(controller, opened),
+				fail = crl::guard(controller, failed)
+			] {
+				return user->session().secretChats().startChat(
+					user,
+					done,
+					fail);
+			});
+		};
+		controller->show(
+			Ui::MakeConfirmBox({
+				.text = tr::lng_secret_chat_start_sure(
+					tr::now,
+					lt_user,
+					user->shortName()),
+				.confirmed = sure,
+				.confirmText =
+					tr::lng_secret_chat_start_button(
+					tr::now),
+			}));
+	};
+	_addAction(
+		tr::lng_secret_chat_start(tr::now),
+		start,
+		&st::menuIconLock);
 }
 
 void Filler::addShareContact() {
@@ -1987,6 +2076,8 @@ void Filler::fillContextMenuActions(Fn<void()> selectChat) {
 		if (!user->isContact()) {
 			addBlockUser();
 		}
+	} else if (_peer->isSecretChat()) {
+		addReport();
 	}
 	addBanFromChannel();
 	addClearHistory();
@@ -2019,6 +2110,18 @@ void Filler::fillSearchResultMenuActions() {
 
 void Filler::fillHistoryActions() {
 	addToggleMuteSubmenu(true);
+	if (const auto secret = _peer->asSecretChat()
+		; secret && secret->state() == SecretChatState::Ready) {
+		const auto show = _controller->uiShow();
+		_addAction(
+			tr::lng_secret_chat_ttl_title(tr::now)
+				+ '\t'
+				+ SecretChats::TimerText(
+					secret->messagesTTL(),
+					SecretChats::TimerFormat::Short),
+			[=] { ShowSecretChatTtlBox(show, secret); },
+			&st::menuIconTTL);
+	}
 	AyuUi::AddAyuGramActions(_peer, _thread, _controller, _addAction);
 	addCreateTopic();
 	addInfo();
@@ -2052,6 +2155,7 @@ void Filler::fillProfileActions() {
 	addNewContact();
 	addShareContact();
 	addEditContact();
+	addStartSecretChat();
 	addBotToGroup();
 	addNewMembers();
 	addSendGift();
@@ -2346,10 +2450,7 @@ void PeerMenuDeleteContact(
 		Ui::AddSkip(box->verticalLayout());
 		Ui::IconWithTitle(
 			box->verticalLayout(),
-			Ui::CreateChild<Ui::UserpicButton>(
-				box,
-				user,
-				st::mainMenuUserpic),
+			Ui::CreateChild<Ui::Userpic>(box, user, st::mainMenuUserpic),
 			Ui::CreateChild<Ui::FlatLabel>(
 				box,
 				tr::lng_info_delete_contact(tr::bold),
@@ -3255,13 +3356,19 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 		Controller(
 			not_null<Main::Session*> session,
-			ChannelData *suggestedChannel)
+			ChannelData *suggestedChannel,
+			const MessageIdsList &ids)
 		: ChooseRecipientBoxController({
 			.session = session,
 			.callback = [=](Chosen thread) {
 				_singleChosen.fire_copy(thread);
 			},
 			.moneyRestrictionError = WriteMoneyRestrictionError,
+			.secretChatFilter = [=](not_null<PeerData*> peer) {
+				const auto items = peer->owner().idsToItems(ids);
+				return items.size() == ids.size()
+					&& SecretChats::CanForward(peer, items);
+			},
 		})
 		, _suggestedChannel(suggestedChannel) {
 		}
@@ -3503,7 +3610,8 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	const auto state = [&] {
 		auto controller = std::make_unique<Controller>(
 			session,
-			suggestedChannel);
+			suggestedChannel,
+			msgIds);
 		const auto controllerRaw = controller.get();
 		auto init = [=](not_null<ListBox*> box) {
 			controllerRaw->setSearchNoResultsText(
@@ -3703,7 +3811,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			&& (AyuForward::isAyuForwardNeeded(items)
 				|| AyuForward::isFullAyuForwardNeeded(items.front()));
 
-		if ((!state->submit || ayuForwarding) && successCallback) {
+		if ((!weak || !state->submit || ayuForwarding) && successCallback) {
 			successCallback();
 		}
 		// AyuGram-changed
@@ -3711,6 +3819,11 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 	const auto sendMenuType = [=] {
 		const auto selected = state->box->collectSelectedRows();
+		if (ranges::any_of(selected, [](const auto peer) {
+				return peer->isSecretChat();
+			})) {
+			return SendMenu::Type::SilentOnly;
+		}
 		const auto hasPaid = [&] {
 			for (const auto &peer : selected) {
 				if (peer->starsPerMessageChecked()) {
@@ -3735,7 +3848,10 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		}
 		state->menu.emplace(parent, st::popupMenuWithIcons);
 
-		if (showForwardOptions) {
+		const auto names = ranges::any_of(
+			state->box->collectSelectedRows(),
+			[](const auto peer) { return !peer->isSecretChat(); });
+		if (showForwardOptions && (names || captionsCount)) {
 			auto createView = [&](
 					rpl::producer<QString> &&text,
 					bool checked) {
@@ -3762,9 +3878,12 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				[=](Ui::ForwardOptions o) {
 					state->box->setForwardOptions(o);
 				},
-				state->menu->lifetime());
+				state->menu->lifetime(),
+				names);
 
-			state->menu->addSeparator();
+			if (sendMenuType() != SendMenu::Type::Disabled) {
+				state->menu->addSeparator();
+			}
 		}
 		state->menu->setForcedVerticalOrigin(
 			Ui::PopupMenu::VerticalOrigin::Bottom);
@@ -3778,7 +3897,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 					onstack(options);
 				}
 			})));
-		if (showForwardOptions || !state->menu->empty()) {
+		if (!state->menu->empty()) {
 			state->menu->popup(QCursor::pos());
 		}
 	};

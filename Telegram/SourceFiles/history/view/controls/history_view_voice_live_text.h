@@ -83,7 +83,7 @@ public:
 		not_null<VoiceRecordButton*> level,
 		Fn<void()> settings,
 		Fn<void(QString)> send,
-		bool allowAiRewrite);
+		bool allowAi = true);
 	~VoiceLiveText();
 
 	void place(QRect bar, int trailing);
@@ -91,6 +91,9 @@ public:
 	void resume(float64 shift);
 	void setTrim(Trim trim, bool dragging);
 	void trimApplied(float64 origin);
+	[[nodiscard]] std::optional<QString> editedText() const;
+	void restoreEditedText(QString text);
+	[[nodiscard]] rpl::producer<> edits() const;
 	[[nodiscard]] std::optional<Dictation> dictation() const;
 	[[nodiscard]] bool handlesKeys() const;
 	[[nodiscard]] base::unique_qptr<Ui::RpWidget> createGhost();
@@ -152,7 +155,6 @@ private:
 	const style::RecordBar &_st;
 	const not_null<Speech::Recognizer*> _recognizer;
 	const Fn<void(QString)> _submit;
-	const bool _allowAiRewrite;
 	const not_null<Ui::FadeWrap<Ui::IconButton>*> _settings;
 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _language;
 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _send;
@@ -175,6 +177,7 @@ private:
 	std::vector<Speech::Recognizer::Unit> _kept;
 	std::optional<QString> _head;
 	std::optional<QString> _fixed;
+	rpl::event_stream<> _edits;
 	std::optional<QString> _original;
 	TextWithEntities _marked;
 	QString _shown;
@@ -200,6 +203,7 @@ private:
 	mtpRequestId _styleRequestId = 0;
 	int _trailing = 0;
 	int _textHeight = 0;
+	const bool _allowAi = true;
 	bool _paused = false;
 	bool _styling = false;
 	bool _originalFixed = false;

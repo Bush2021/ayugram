@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/binary_guard.h"
 #include "base/flags.h"
+#include "base/weak_ptr.h"
 #include "core/file_location.h"
 #include "data/data_cloud_file.h"
 #include "data/data_document_shapes.h"
@@ -26,6 +27,10 @@ class Source;
 namespace Core {
 enum class NameType : uchar;
 } // namespace Core
+
+namespace Core::SecretChatsSelftests {
+struct DownloadAccess;
+} // namespace Core::SecretChatsSelftests
 
 namespace Storage {
 class StreamedFileDownloader;
@@ -152,7 +157,7 @@ namespace Serialize {
 class Document;
 } // namespace Serialize;
 
-class DocumentData final {
+class DocumentData final : public base::has_weak_ptr {
 public:
 	DocumentData(not_null<Data::Session*> owner, DocumentId id);
 	~DocumentData();
@@ -287,7 +292,9 @@ public:
 		bool isPremiumSticker);
 
 	[[nodiscard]] QByteArray inlineThumbnailBytes() const {
-		return _inlineThumbnailBytes;
+		return mediaAccessible()
+			? _inlineThumbnailBytes
+			: QByteArray();
 	}
 	[[nodiscard]] bool inlineThumbnailIsPath() const {
 		return (_flags & Flag::InlineThumbnailIsPath);
@@ -315,6 +322,15 @@ public:
 	void setStoryMedia(bool value);
 	[[nodiscard]] bool storyMedia() const;
 
+	void setIsSecretFile();
+	[[nodiscard]] bool isSecretFile() const;
+	[[nodiscard]] bool mediaAccessible() const;
+	void setSecretExpiration(TimeId destroyAt);
+	void scrubSecretData();
+	void setSecretChatId(SecretChatId chatId);
+	[[nodiscard]] SecretChatId secretChatId() const;
+	[[nodiscard]] Storage::Cache::Key secretFileCacheKey() const;
+
 	void setRemoteLocation(
 		int32 dc,
 		uint64 access,
@@ -325,6 +341,7 @@ public:
 	[[nodiscard]] bool hasWebLocation() const;
 	[[nodiscard]] bool isNull() const;
 	[[nodiscard]] MTPInputDocument mtpInput() const;
+	[[nodiscard]] int32 dcId() const;
 	[[nodiscard]] QByteArray fileReference() const;
 	void refreshFileReference(const QByteArray &value);
 
@@ -382,6 +399,8 @@ public:
 	}
 
 private:
+	friend struct Core::SecretChatsSelftests::DownloadAccess;
+
 	enum class Flag : ushort {
 		StreamingMaybeYes = 0x0001,
 		StreamingMaybeNo = 0x0002,
@@ -398,6 +417,7 @@ private:
 		StoryDocument = 0x1000,
 		SilentVideo = 0x2000,
 		FileSaveForbidden = 0x4000,
+		SecretFile = 0x8000,
 	};
 	using Flags = base::flags<Flag>;
 	friend constexpr bool is_flag_type(Flag) { return true; };
@@ -464,6 +484,9 @@ private:
 	Core::FileLocation _location;
 	std::unique_ptr<DocumentAdditionalData> _additional;
 	mutable Flags _flags = kStreamingSupportedUnknown;
+	SecretChatId _secretChatId;
+	TimeId _secretDestroyAt = 0;
+	bool _secretDataScrubbed = false;
 	GoodThumbnailState _goodThumbnailState = GoodThumbnailState();
 	Core::NameType _nameType = Core::NameType();
 	std::unique_ptr<FileLoader> _loader;

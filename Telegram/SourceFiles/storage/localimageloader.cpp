@@ -32,7 +32,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/clip/media_clip_reader.h"
 #include "media/media_video_encode.h"
 #include "media/media_video_frames.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_media.h"
 #include "storage/file_download.h"
+#include "storage/file_upload_prepare.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/boxes/confirm_box.h"
@@ -169,9 +172,13 @@ struct PreparedFileThumbnail {
 }
 
 [[nodiscard]] QByteArray ComputePhotoJpegBytes(
-		QImage &full,
+		const QImage &full,
 		const QByteArray &bytes,
-		const QByteArray &format) {
+		const QByteArray &format,
+		bool secret) {
+	if (secret) {
+		return SecretChats::EncodePhotoJpeg(full, 87, true);
+	}
 	if (!bytes.isEmpty()
 		&& (bytes.size()
 			<= full.width() * full.height() * kRecompressAfterBpp / 8)
@@ -1242,7 +1249,11 @@ void FileLoadTask::process(ProcessArgs &&args) {
 				if (downscaled) {
 					fullimagebytes = fullimageformat = QByteArray();
 				}
-				filedata = ComputePhotoJpegBytes(full, fullimagebytes, fullimageformat);
+				filedata = ComputePhotoJpegBytes(
+					full,
+					fullimagebytes,
+					fullimageformat,
+					peerIsSecretChat(_to.peer));
 
 				photoThumbs.emplace('m', PreparedPhotoThumb{ .image = medium });
 				photoSizes.push_back(MTP_photoSize(MTP_string("m"), MTP_int(medium.width()), MTP_int(medium.height()), MTP_int(0)));
@@ -1269,6 +1280,16 @@ void FileLoadTask::process(ProcessArgs &&args) {
 			}
 			thumbnail = PrepareFileThumbnail(std::move(fullimage));
 		}
+	}
+	if (peerIsSecretChat(_to.peer)
+		&& Storage::NeedsUploadPreparation(*_result)) {
+		Storage::PrepareSecretUploadContent(*_result);
+		filesize = _result->filesize;
+		if (filesize <= 0 || filesize > kFileSizePremiumLimit) {
+			return;
+		}
+		_filepath = std::move(_result->filepath);
+		_content = std::move(_result->content);
 	}
 	thumbnail = FinalizeFileThumbnail(
 		std::move(thumbnail),
@@ -1324,7 +1345,9 @@ void FileLoadTask::process(ProcessArgs &&args) {
 
 	_result->type = _type;
 	_result->filepath = _filepath;
-	_result->content = _content;
+	if (_type != SendMediaType::Photo) {
+		_result->content = _content;
+	}
 
 	_result->filename = filename;
 	_result->filemime = filemime;
@@ -1342,6 +1365,11 @@ void FileLoadTask::process(ProcessArgs &&args) {
 	_result->document = document;
 	_result->photoThumbs = photoThumbs;
 	_result->forceFile = _forceFile;
+
+	if (_type == SendMediaType::Photo) {
+		SecretChats::WipeAndClear(fullimagebytes);
+		SecretChats::WipeAndClear(_content);
+	}
 }
 
 void FileLoadTask::finish() {

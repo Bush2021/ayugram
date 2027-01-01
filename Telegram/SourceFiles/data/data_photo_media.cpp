@@ -16,8 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_file_utilities.h"
 #include "storage/file_download.h"
 
-#include <QtGui/QGuiApplication>
+#include <crl/crl_on_main.h>
 #include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <openssl/crypto.h>
 
 namespace Data {
 
@@ -30,11 +32,28 @@ PhotoMedia::PhotoMedia(not_null<PhotoData*> owner)
 // In case this is a problem the ~Gif code should be rewritten.
 PhotoMedia::~PhotoMedia() = default;
 
+void PhotoMedia::wipeBytes() {
+	const auto wipe = [](QByteArray &bytes) {
+		if (!bytes.isEmpty() && bytes.isDetached()) {
+			OPENSSL_cleanse(bytes.data(), bytes.size());
+		}
+		bytes = QByteArray();
+	};
+	for (auto &image : _images) {
+		wipe(image.bytes);
+	}
+	wipe(_videoBytesSmall);
+	wipe(_videoBytesLarge);
+}
+
 not_null<PhotoData*> PhotoMedia::owner() const {
 	return _owner;
 }
 
 Image *PhotoMedia::thumbnailInline() const {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	if (!_inlineThumbnail) {
 		const auto bytes = _owner->inlineThumbnailBytes();
 		if (!bytes.isEmpty()) {
@@ -65,6 +84,9 @@ QByteArray PhotoMedia::imageBytes(PhotoSize size) const {
 
 auto PhotoMedia::resolveLoadedImage(PhotoSize size) const
 -> const PhotoImage * {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	const auto &original = _images[PhotoSizeIndex(size)];
 	if (original.data) {
 		if (original.goodFor >= size) {
@@ -101,6 +123,9 @@ void PhotoMedia::set(
 		PhotoSize goodFor,
 		QImage image,
 		QByteArray bytes) {
+	if (!_owner->mediaAccessible()) {
+		return;
+	}
 	const auto index = PhotoSizeIndex(size);
 	const auto limit = PhotoData::SideLimit();
 	if (image.width() > limit || image.height() > limit) {
@@ -119,6 +144,9 @@ void PhotoMedia::set(
 }
 
 QByteArray PhotoMedia::videoContent(PhotoSize size) const {
+	if (!_owner->mediaAccessible()) {
+		return {};
+	}
 	const auto small = (size == PhotoSize::Small) && _owner->hasVideoSmall();
 	return small ? _videoBytesSmall : _videoBytesLarge;
 }
@@ -135,11 +163,17 @@ void PhotoMedia::videoWanted(PhotoSize size, Data::FileOrigin origin) {
 }
 
 void PhotoMedia::setVideo(PhotoSize size, QByteArray content) {
+	if (!_owner->mediaAccessible()) {
+		return;
+	}
 	const auto small = (size == PhotoSize::Small) && _owner->hasVideoSmall();
 	(small ? _videoBytesSmall : _videoBytesLarge) = std::move(content);
 }
 
 bool PhotoMedia::loaded() const {
+	if (!_owner->mediaAccessible()) {
+		return false;
+	}
 	const auto index = PhotoSizeIndex(PhotoSize::Large);
 	return (_images[index].data != nullptr)
 		&& (_images[index].goodFor >= PhotoSize::Large);

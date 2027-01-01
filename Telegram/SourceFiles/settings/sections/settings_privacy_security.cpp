@@ -47,10 +47,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_passkeys.h"
 #include "settings/sections/settings_premium.h"
+#include "settings/sections/settings_secret_chats.h"
 #include "settings/sections/settings_websites.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
 #include "settings/settings_privacy_controllers.h"
+#include "storage/storage_account.h"
 #include "storage/storage_domain.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
@@ -68,12 +70,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QGuiApplication>
+#include <QtSvg/QSvgRenderer>
+
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
-
-#include <QtGui/QGuiApplication>
-#include <QtSvg/QSvgRenderer>
 
 namespace Settings {
 namespace {
@@ -1150,6 +1152,7 @@ void BuildPrivacySecuritySectionContent(SectionBuilder &builder) {
 	BuildSecuritySection(builder, trigger());
 	BuildPrivacySection(builder);
 	BuildArchiveAndMuteSection(builder);
+	BuildSecretChatsSection(builder);
 	BuildBotsAndWebsitesSection(builder);
 	BuildConfirmationExtensions(builder);
 	BuildTopPeersSection(builder);

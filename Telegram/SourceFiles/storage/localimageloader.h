@@ -29,6 +29,7 @@ class Session;
 } // namespace Main
 
 namespace Storage {
+class SecretFileUpload;
 struct ArchiveEntries;
 } // namespace Storage
 
@@ -213,6 +214,8 @@ struct FilePrepareResult {
 	QByteArray thumbmd5;
 	QImage thumb;
 
+	int64 bigFileThresholdOverride = 0;
+
 	QImage goodThumbnail;
 	QByteArray goodThumbnailBytes;
 
@@ -231,6 +234,8 @@ struct FilePrepareResult {
 	std::shared_ptr<Storage::ArchiveEntries> archiveEntries;
 	QString transcodedTempPath;
 	std::shared_ptr<const QString> temporaryPath;
+	std::shared_ptr<Storage::SecretFileUpload> secretUpload;
+	Fn<void(MsgId)> messageCreated;
 
 	std::vector<MTPInputDocument> attachedStickers;
 

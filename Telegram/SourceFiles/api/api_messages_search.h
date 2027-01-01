@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/qt/qt_compare.h"
+#include "base/binary_guard.h"
 #include "base/weak_ptr.h"
 #include "data/data_message_reaction_id.h"
 
@@ -18,6 +19,10 @@ class PeerData;
 namespace Data {
 struct ReactionId;
 } // namespace Data
+
+namespace SecretChats {
+class ViewRequest;
+} // namespace SecretChats
 
 namespace Api {
 
@@ -30,6 +35,8 @@ struct FoundMessages {
 	int total = -1;
 	MessageIdsList messages;
 	QString nextToken;
+	std::optional<bool> localHasMore = std::nullopt;
+	bool localContinuation = false;
 };
 
 class MessagesSearch final : public base::has_weak_ptr {
@@ -61,6 +68,7 @@ public:
 private:
 	using TLMessages = MTPmessages_Messages;
 	void searchRequest();
+	void searchLocal();
 	void searchReceived(
 		const TLMessages &result,
 		mtpRequestId requestId,
@@ -72,6 +80,10 @@ private:
 
 	Request _request;
 	MsgId _offsetId;
+	bool _localSearchFinished = false;
+	quint64 _localSearchOwner = 0;
+	base::binary_guard _localSearch;
+	std::unique_ptr<SecretChats::ViewRequest> _localView;
 
 	int _searchInHistoryRequest = 0; // Not real mtpRequestId.
 	mtpRequestId _requestId = 0;

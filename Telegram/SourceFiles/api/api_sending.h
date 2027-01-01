@@ -34,11 +34,19 @@ struct MusicSelectionItem {
 };
 
 [[nodiscard]] bool IsEphemeralCommandMedia(const MessageToSend &message);
+void SendSecretText(
+	const MessageToSend &message,
+	Fn<void(bool)> finished);
+
+void SendSecretTextWithId(
+	const MessageToSend &message,
+	Fn<void(MsgId)> finished);
 
 void SendExistingDocument(
 	MessageToSend &&message,
 	not_null<DocumentData*> document,
-	std::optional<MsgId> localMessageId = std::nullopt);
+	std::optional<MsgId> localMessageId = std::nullopt,
+	Fn<void(MsgId)> created = nullptr);
 
 void ForwardSavedMusic(
 	SendAction action,

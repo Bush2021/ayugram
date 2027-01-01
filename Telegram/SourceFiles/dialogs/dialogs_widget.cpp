@@ -619,13 +619,12 @@ Widget::Widget(
 	_chooseFromUser->entity()->setClickedCallback([=] { showSearchFrom(); });
 	_chooseFromUser->entity()->setAccessibleName(
 		tr::lng_search_messages_from(tr::now));
-	rpl::single(rpl::empty) | rpl::then(
-		session().domain().local().localPasscodeChanged()
+	const auto lockUnlock = _lockUnlock->entity();
+	lockUnlock->setAccessibleName(tr::lng_shortcuts_lock(tr::now));
+	session().domainLocal().localPasscodeChanged(
 	) | rpl::on_next([=] {
 		updateTopBarActionsVisibility(anim::type::instant);
 	}, lifetime());
-	const auto lockUnlock = _lockUnlock->entity();
-	lockUnlock->setAccessibleName(tr::lng_shortcuts_lock(tr::now));
 	lockUnlock->setClickedCallback([=] {
 		lockUnlock->setIconOverride(
 			&st::dialogsUnlockIcon,

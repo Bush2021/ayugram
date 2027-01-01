@@ -186,6 +186,7 @@ ScheduledWidget::ScheduledWidget(
 			return sendMenuDetails();
 		}),
 		.regularWindow = controller,
+		.section = this,
 		.stickerOrEmojiChosen = controller->stickerOrEmojiChosen(),
 	}))
 , _cornerButtons(
@@ -1168,10 +1169,6 @@ Dialogs::RowDescriptor ScheduledWidget::activeChat() const {
 		_history,
 		FullMsgId(_history->peer->id, ShowAtUnreadMsgId)
 	};
-}
-
-bool ScheduledWidget::preventsClose(Fn<void()> &&continueCallback) const {
-	return _composeControls->preventsClose(std::move(continueCallback));
 }
 
 QPixmap ScheduledWidget::grabForShowAnimation(const Window::SectionSlideParams &params) {

@@ -24,7 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "history/history.h"
 #include "main/main_session.h"
-#include "main/main_session.h"
+#include "storage/storage_account.h"
 #include "window/notifications_manager.h"
 
 namespace Data {
@@ -69,7 +69,7 @@ constexpr auto kMaxNotifyCheckDelay = 24 * 3600 * crl::time(1000);
 } // namespace
 
 DefaultNotify DefaultNotifyType(not_null<const PeerData*> peer) {
-	return peer->isUser()
+	return (peer->isUser() || peer->isSecretChat())
 		? DefaultNotify::User
 		: (peer->isChat() || peer->isMegagroup())
 		? DefaultNotify::Group
@@ -91,7 +91,7 @@ NotifySettings::NotifySettings(not_null<Session*> owner)
 }
 
 void NotifySettings::request(not_null<PeerData*> peer) {
-	if (peer->notify().settingsUnknown()) {
+	if (peer->notify().settingsUnknown() && !peer->isSecretChat()) {
 		const auto channel = peer->asChannel();
 		peer->session().api().requestNotifySettings(
 			(channel && channel->isCommunity())
@@ -99,11 +99,8 @@ void NotifySettings::request(not_null<PeerData*> peer) {
 				: MTP_inputNotifyPeer(peer->input()));
 	}
 	if (defaultSettings(peer).settingsUnknown()) {
-		peer->session().api().requestNotifySettings(peer->isUser()
-			? MTP_inputNotifyUsers()
-			: (peer->isChat() || peer->isMegagroup())
-			? MTP_inputNotifyChats()
-			: MTP_inputNotifyBroadcasts());
+		peer->session().api().requestNotifySettings(
+			DefaultNotifyToMTP(DefaultNotifyType(peer)));
 	}
 }
 
@@ -285,8 +282,11 @@ void NotifySettings::resetToDefault(not_null<PeerData*> peer) {
 }
 
 void NotifySettings::forumParentMuteUpdated(not_null<Forum*> forum) {
+	const auto muted = forum->history()->muted();
 	forum->enumerateTopics([&](not_null<ForumTopic*> topic) {
-		updateLocal(topic);
+		if (topic->muted() != muted && !topic->notify().muteUntil()) {
+			updateLocal(topic);
+		}
 	});
 }
 
@@ -375,6 +375,9 @@ void NotifySettings::updateLocal(not_null<PeerData*> peer) {
 		history->setMuted(muted);
 		// Notification already sent.
 	} else {
+		if (const auto forum = peer->forum()) {
+			forumParentMuteUpdated(forum);
+		}
 		peer->session().changes().peerUpdated(
 			peer,
 			PeerUpdate::Flag::Notifications);
@@ -447,7 +450,15 @@ void NotifySettings::updateLocal(DefaultNotify type) {
 		}
 	};
 	switch (type) {
-	case DefaultNotify::User: _owner->enumerateUsers(callback); break;
+	case DefaultNotify::User:
+		_owner->enumerateUsers(callback);
+		for (const auto id : _owner->session().local().secretChatsIds()) {
+			const auto peerId = peerFromSecretChat(id);
+			if (const auto peer = _owner->peerLoaded(peerId)) {
+				callback(peer);
+			}
+		}
+		break;
 	case DefaultNotify::Group: _owner->enumerateGroups(callback); break;
 	case DefaultNotify::Broadcast:
 		_owner->enumerateBroadcasts(callback);
@@ -541,7 +552,7 @@ bool NotifySettings::soundUnknown(not_null<const Thread*> thread) const {
 	const auto topic = thread->asTopic();
 	return (topic && topic->notify().settingsUnknown())
 		|| ((!topic || !topic->notify().sound().has_value())
-			&& soundUnknown(topic->peer()));
+			&& soundUnknown(thread->peer()));
 }
 
 bool NotifySettings::isMuted(

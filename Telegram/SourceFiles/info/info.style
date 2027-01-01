@@ -409,6 +409,30 @@ infoProfileTopBarBoostFooterColored: FlatLabel(infoProfileTopBarBoostFooter) {
 infoMinimalWidth: 324px;
 infoDesiredWidth: 392px;
 infoMinimalLayerMargin: 48px;
+settingsSidebarBack: IconButton(infoLayerTopBarBack) {
+	width: 50px;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: scrollBg;
+	}
+}
+settingsSidebarFilter: InputField(dialogsFilter) {
+	textBg: boxBg;
+	textBgActive: boxBg;
+	borderFg: boxBg;
+	borderFgActive: activeLineFg;
+}
+settingsSidebarMenu: IconButton(infoLayerTopBarMenu) {
+	width: 56px;
+	iconPosition: point(-1px, -1px);
+	rippleAreaPosition: point(8px, 8px);
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: scrollBg;
+	}
+}
+settingsSheetInset: 14px;
+settingsSidebarMinWidth: 328px;
+settingsSidebarMaxWidth: 328px;
+settingsContentMaxWidth: 501px;
 
 InfoProfileCover {
 	height: pixels;
@@ -560,6 +584,8 @@ infoIconDeleteRed: icon {{ "info/info_delete", attentionButtonFg }};
 infoIconReport: icon {{ "info/info_report", attentionButtonFg }};
 infoIconBlock: icon {{ "info/info_block", attentionButtonFg }};
 infoIconMembers: icon {{ "info/info_members", infoIconFg }};
+infoIconEncryptionKey: icon {{ "menu/lock", infoIconFg, point(4px, 4px) }};
+infoSecretChatKeySize: 24px;
 infoSharedMediaButtonIconPosition: point(20px, 3px);
 infoGroupMembersIconPosition: point(20px, 10px);
 

@@ -86,6 +86,8 @@ enum class StartResult : uchar {
 	Success,
 	IncorrectPasscode,
 	IncorrectPasscodeLegacy,
+	Resetting,
+	Failed,
 };
 
 enum class SetPasscodeResult : uchar {
@@ -132,7 +134,8 @@ public:
 		not_null<Main::Account*> account,
 		std::unique_ptr<MTP::Config> config);
 	void writeAccounts();
-	void startFromScratch();
+	void prepareReset(Fn<void(bool)> done);
+	void resumeReset(Fn<void(bool)> done);
 
 	[[nodiscard]] WalletEngineValue readWalletKeyring() const;
 	[[nodiscard]] bool writeWalletKeyring(const QByteArray &bytes) const;
@@ -170,6 +173,7 @@ public:
 		bool enabled,
 		PasscodeVerification verification);
 	void clearPasscodeAfterReset();
+	void clearPasscodeWithNewLocalKey(Fn<void(bool)> done);
 
 	[[nodiscard]] int oldVersion() const;
 	void clearOldVersion();
@@ -183,8 +187,10 @@ private:
 	enum class StartModernResult {
 		Success,
 		IncorrectPasscode,
+		Resetting,
 		Failed,
 		Empty,
+		Damaged,
 	};
 
 	[[nodiscard]] StartModernResult startModern(PasscodeDerivation &derived);
@@ -200,9 +206,27 @@ private:
 		PasscodeDerivation &derived,
 		quint32 generation) const;
 	void migrateFromLegacy(const QByteArray &passcode);
+	[[nodiscard]] PasscodeDerivation prepareMigrationWrap(
+		const QByteArray &passcode) const;
+	[[nodiscard]] static MTP::AuthKeyPtr NewLocalKey();
+	[[nodiscard]] QString walletKeyringPath() const;
+	void deriveResetKey(Fn<void(MTP::AuthKeyPtr)> ready);
+	void commitResetKey(MTP::AuthKeyPtr key, Fn<void(bool)> done);
+	void commitLogoutKey(MTP::AuthKeyPtr key, Fn<void(bool)> done);
+	void finishResetFromScratch(Fn<void(bool)> done);
+	void eraseSecretChatStores(Fn<void(bool)> done);
 	[[nodiscard]] QByteArray prepareAccountsInfo() const;
-	bool writeKeyData(const KeyData &data, bool sync) const;
+	[[nodiscard]] QByteArray prepareAccountsInfo(
+		const std::vector<qint32> &indices,
+		const MTP::AuthKeyPtr &key) const;
+	bool writeKeyData(
+		const KeyData &data,
+		const QByteArray &accountsInfo,
+		bool sync) const;
 	[[nodiscard]] bool writeKeyDataChecked(const KeyData &data) const;
+	[[nodiscard]] bool writeKeyDataChecked(
+		const KeyData &data,
+		const QByteArray &accountsInfo) const;
 	[[nodiscard]] bool wrapOnDiskOpensLocalKey(
 		const PasscodeWrap &staged,
 		const MTP::AuthKeyPtr &wrapKey) const;
@@ -223,6 +247,7 @@ private:
 	quint64 _verificationNonce = 0;
 	int _oldVersion = 0;
 	bool _keyDataDirty = false;
+	bool _rotatingLocalKey = false;
 
 	rpl::event_stream<> _passcodeKeyChanged;
 

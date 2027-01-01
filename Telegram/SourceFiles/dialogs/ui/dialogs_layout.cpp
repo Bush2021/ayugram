@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_unread_things.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "storage/localstorage.h"
 #include "support/support_helper.h"
 #include "ui/text/text_options.h"
@@ -436,6 +437,7 @@ enum class Flag {
 	TopicJumpRipple  = 0x080,
 	HiddenAuthor     = 0x100,
 	MyNotes          = 0x200,
+	VoiceDraft       = 0x400,
 };
 inline constexpr bool is_flag_type(Flag) { return true; }
 
@@ -476,6 +478,8 @@ void PaintRow(
 	if (supportMode) {
 		draft = nullptr;
 	}
+	const auto voiceDraft = !supportMode && (flags & Flag::VoiceDraft);
+	const auto hasDraft = draft || voiceDraft;
 
 	const auto history = entry->asHistory();
 	const auto thread = entry->asThread();
@@ -565,7 +569,7 @@ void PaintRow(
 			context,
 			(context.narrow
 				&& !badgesState.empty()
-				&& !draft
+				&& !hasDraft
 				&& item
 				&& !item->isEmpty()));
 	}
@@ -575,7 +579,7 @@ void PaintRow(
 		PaintExpandedTopicsBar(p, context.topicsExpanded);
 	}
 	if (context.narrow) {
-		if (!draft
+		if (!hasDraft
 			&& item
 			&& (!itemIsEmpty || showFilteredItem)) {
 			PaintNarrowCounter(p, context, badgesState);
@@ -625,12 +629,14 @@ void PaintRow(
 		const auto skip = rowBadge.drawVerified(p, position, st);
 		rectForName.setLeft(position.x() + skip + st::dialogsChatTypeSkip);
 	} else if (from) {
-		if (const auto chatTypeIcon = ChatTypeIcon(from, context)) {
-			chatTypeIcon->paint(p, rectForName.topLeft(), context.width);
-			rectForName.setLeft(rectForName.left()
-				+ chatTypeIcon->width()
-				+ st::dialogsChatTypeSkip);
-		}
+		const auto skip = PaintChatTypeIcon(
+			p,
+			from,
+			rectForName.topLeft(),
+			context.width,
+			context.active,
+			context.selected);
+		rectForName.setLeft(rectForName.left() + skip);
 	}
 	auto texttop = context.st->textTop;
 	if (const auto folder = entry->asFolder()) {
@@ -689,7 +695,7 @@ void PaintRow(
 			.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
 			.elisionLines = 1,
 		});
-	} else if (draft
+	} else if (hasDraft
 		|| (supportMode
 			&& entry->session().supportHelper().isOccupiedBySomeone(history))) {
 		if (!promoted) {
@@ -744,7 +750,10 @@ void PaintRow(
 						lt_from_part,
 						std::move(draftWrapped),
 						lt_message,
-						(draft->hasRichMessage()
+						(voiceDraft
+							? TextWithEntities::Simple(
+								tr::lng_in_dlg_audio(tr::now))
+							: draft->hasRichMessage()
 							? DialogsPreviewText(draft->richMessageSummary)
 							: DialogsPreviewText({
 								.text = draft->textWithTags.text,
@@ -835,6 +844,18 @@ void PaintRow(
 					context.width,
 					tr::lng_community_chat_loading(tr::now));
 			}
+			if (const auto secretChat = history
+				? history->peer->asSecretChat()
+				: nullptr) {
+				auto &view = history->lastItemDialogsView();
+				view.prepare(secretChat, customEmojiRepaint);
+				const auto rect = QRect(
+					nameleft,
+					texttop,
+					availableWidth,
+					st::dialogsTextFont->height);
+				view.paint(p, rect, context);
+			}
 		}
 	} else if (!itemIsEmpty || showFilteredItem) {
 		if ((thread || sublist) && !promoted) {
@@ -868,8 +889,8 @@ void PaintRow(
 				st::dialogsLockIcon,
 				context.active,
 				context.selected);
-		} else if (draft) {
-			if (draft->saveRequestId) {
+		} else if (hasDraft) {
+			if (draft && draft->saveRequestId) {
 				return &ThreeStateIcon(
 					st::dialogsSendingIcon,
 					context.active,
@@ -1004,6 +1025,8 @@ void PaintRow(
 		}
 		p.setPen(context.active
 			? st::dialogsNameFgActive
+			: from->isSecretChat()
+			? st::secretChatFg
 			: context.selected
 			? st::dialogsNameFgOver
 			: st::dialogsNameFg);
@@ -1137,43 +1160,45 @@ void PaintRow(
 	}
 }
 
-} // namespace
-
-const style::icon *ChatTypeIcon(not_null<PeerData*> peer) {
-	return ChatTypeIcon(peer, {
-		.st = &st::defaultDialogRow,
-		.currentBg = st::windowBg,
-	});
-}
-
-const style::icon *ChatTypeIcon(
-		not_null<PeerData*> peer,
-		const PaintContext &context) {
+[[nodiscard]] const style::ThreeStateIcon *ChatTypeIcon(
+		not_null<PeerData*> peer) {
 	if (const auto user = peer->asUser()) {
-		if (ShowUserBotIcon(user)) {
-			return &ThreeStateIcon(
-				st::dialogsBotIcon,
-				context.active,
-				context.selected);
-		}
+		return ShowUserBotIcon(user) ? &st::dialogsBotIcon : nullptr;
+	} else if (peer->isSecretChat()) {
+		return &st::dialogsSecretChatIcon;
 	} else if (peer->isBroadcast()) {
-		return &ThreeStateIcon(
-			st::dialogsChannelIcon,
-			context.active,
-			context.selected);
+		return &st::dialogsChannelIcon;
 	} else if (peer->displayAsForum()
 		|| (peer->isChannel() && peer->asChannel()->isCommunity())) {
-		return &ThreeStateIcon(
-			st::dialogsForumIcon,
-			context.active,
-			context.selected);
+		return &st::dialogsForumIcon;
 	} else if (!peer->isMonoforum()) {
-		return &ThreeStateIcon(
-			st::dialogsChatIcon,
-			context.active,
-			context.selected);
+		return &st::dialogsChatIcon;
 	}
 	return nullptr;
+}
+
+} // namespace
+
+int PaintChatTypeIcon(
+		QPainter &p,
+		not_null<PeerData*> peer,
+		QPoint position,
+		int outerWidth,
+		bool active,
+		bool selected) {
+	const auto icons = ChatTypeIcon(peer);
+	if (!icons) {
+		return 0;
+	}
+	const auto &icon = ThreeStateIcon(*icons, active, selected);
+	auto inset = 0;
+	if (peer->isSecretChat()) {
+		inset = st::dialogsSecretChatIconInset;
+		position.rx() -= inset;
+		position.ry() += (st::semiboldFont->height - icon.height()) / 2;
+	}
+	icon.paint(p, position, outerWidth);
+	return icon.width() - 2 * inset + st::dialogsChatTypeSkip;
 }
 
 const style::VerifiedBadge &VerifiedStyle(const PaintContext &context) {
@@ -1200,10 +1225,14 @@ void RowPainter::Paint(
 		: entry->chatListBadgesState();
 	entry->chatListPreloadData(); // Allow chat list message resolve.
 	const auto canonicalItem = entry->chatListMessage();
-	const auto item = history
+	const auto preview = history
 		? history->chatListPreviewMessage()
 		: canonicalItem;
-	const auto cloudDraft = [&]() -> const Data::Draft*{
+	const auto item = (preview && SecretChats::ExpiredItem(preview))
+		? nullptr
+		: preview;
+	auto voiceDate = TimeId();
+	const auto cloudDraft = [&]() -> const Data::Draft* {
 		if (!thread) {
 			return nullptr;
 		}
@@ -1211,6 +1240,10 @@ void RowPainter::Paint(
 				|| (!peer->displayAsForum() && !peer->amMonoforumAdmin()))
 			&& (!item || !badgesState.unread)) {
 			// Draw item, if there are unread messages.
+			voiceDate = thread->voiceDraftDate();
+			if (voiceDate) {
+				return nullptr;
+			}
 			const auto draft = thread->owningHistory()->cloudDraft(
 				thread->topicRootId(),
 				thread->monoforumPeerId());
@@ -1222,7 +1255,7 @@ void RowPainter::Paint(
 	}();
 	const auto displayDate = [&]() -> TimeId {
 		const auto itemDate = item ? item->date() : TimeId(0);
-		const auto draftDate = cloudDraft ? cloudDraft->date : TimeId(0);
+		const auto draftDate = cloudDraft ? cloudDraft->date : voiceDate;
 		const auto hintDate = (history && !cleared)
 			? history->topMessageHintDate()
 			: TimeId(0);
@@ -1255,6 +1288,7 @@ void RowPainter::Paint(
 		| ((sublist && from->isSavedHiddenAuthor())
 			? Flag::HiddenAuthor
 			: Flag(0))
+		| (voiceDate ? Flag::VoiceDraft : Flag(0))
 		| (row->topicJumpRipple() ? Flag::TopicJumpRipple : Flag(0));
 	const auto paintItemCallback = [&](int nameleft, int namewidth) {
 		const auto texttop = context.st->textTop;
@@ -1412,6 +1446,9 @@ void RowPainter::Paint(
 			texttop,
 			availableWidth,
 			st::dialogsTextFont->height);
+		if (SecretChats::ExpiredItem(item)) {
+			return;
+		}
 		auto &view = row->itemView();
 		if (!view.prepared(item, nullptr, nullptr)) {
 			view.prepare(

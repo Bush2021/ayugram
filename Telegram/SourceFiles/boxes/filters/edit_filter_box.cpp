@@ -160,7 +160,11 @@ void EditExceptions(
 	const auto rawController = controller.get();
 	auto initBox = [=](not_null<PeerListBox*> box) {
 		box->setCloseByOutsideClick(false);
-		box->addButton(tr::lng_settings_save(), crl::guard(context, [=] {
+		box->addButton(
+			tr::lng_settings_save(),
+			crl::guard(
+			context,
+			[=] {
 			const auto peers = box->collectSelectedRows();
 			const auto rules = data->current();
 			auto &&histories = ranges::views::all(
@@ -177,11 +181,25 @@ void EditExceptions(
 				removeFrom.remove(history);
 			}
 			auto pinned = rules.pinned();
-			pinned.erase(ranges::remove_if(pinned, [&](
+			const auto removePinned = [&](
 					not_null<History*> history) {
-				const auto contains = changed.contains(history);
+				if (history->peer->isSecretChat()) {
+					return false;
+				}
+				const auto contains
+					= changed.contains(history);
 				return include ? !contains : contains;
-			}), end(pinned));
+			};
+			pinned.erase(
+				ranges::remove_if(pinned, removePinned),
+				end(pinned));
+			if (include) {
+				for (const auto &history : pinned) {
+					if (history->peer->isSecretChat()) {
+						changed.emplace(history);
+					}
+				}
+			}
 			auto computed = Data::ChatFilter(
 				rules.id(),
 				rules.title(),
@@ -367,7 +385,8 @@ void CreateIconSelector(
 	}, toggle->lifetime());
 
 	const auto panel = toggle->lifetime().make_state<Ui::FilterIconPanel>(
-		outer);
+		outer,
+		Ui::LookupFilterIconByEmoji(data->current().iconEmoji()));
 	toggle->installEventFilter(panel);
 	toggle->addClickHandler([=] {
 		panel->toggleAnimated();
@@ -377,7 +396,7 @@ void CreateIconSelector(
 			Ui::LookupFilterIcon(icon->fallback).userpic,
 			st::windowFgActive->c,
 			icon->paintEmoji);
-		const auto icons = Ui::LookupFilterIcon(chosen.icon);
+		const auto icons = Ui::LookupFilterIcon(*chosen.icon);
 		const auto map = [&](not_null<QWidget*> from, QRect geometry) {
 			return QRect(
 				outer->mapFromGlobal(from->mapToGlobal(geometry.topLeft())),
@@ -458,16 +477,23 @@ void CreateIconSelector(
 	};
 
 	panel->chosen(
-	) | rpl::filter([=](Ui::FilterIconChosen chosen) {
-		return icon->paintEmoji || (chosen.icon != icon->fallback);
-	}) | rpl::on_next([=](Ui::FilterIconChosen chosen) {
-		startFly(chosen);
-		panel->hideAnimated();
+	) | rpl::on_next([=](Ui::FilterIconChosen chosen) {
 		const auto rules = data->current();
+		const auto emoji = chosen.icon
+			? Ui::LookupFilterIcon(*chosen.icon).emoji
+			: QString();
+		if (emoji == rules.iconEmoji()) {
+			panel->hideAnimated();
+			return;
+		}
+		if (chosen.icon) {
+			startFly(chosen);
+		}
+		panel->hideAnimated();
 		*data = Data::ChatFilter(
 			rules.id(),
 			rules.title(),
-			Ui::LookupFilterIcon(chosen.icon).emoji,
+			emoji,
 			rules.colorIndex(),
 			rules.flags(),
 			rules.always(),

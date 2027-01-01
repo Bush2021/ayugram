@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
 
+#include <openssl/crypto.h>
+
 namespace {
 
 constexpr auto kPhotoSideLimit = 2560;
@@ -202,6 +204,7 @@ bool PhotoData::displayLoading() const {
 void PhotoData::cancel() {
 	if (loading()) {
 		_images[PhotoSizeIndex(PhotoSize::Large)].loader->cancel();
+		_owner->photoLoadProgress(this);
 	}
 }
 
@@ -215,8 +218,17 @@ void PhotoData::clearLocalCache() {
 			file.loader->cancel();
 		}
 	}
+	if (keys.empty()) {
+		return;
+	}
+	const auto cache = isSecret()
+		? _owner->secretChatCache(secretChatId(), false)
+		: _owner->cacheFor(this, false);
+	if (!cache) {
+		return;
+	}
 	for (const auto &key : keys) {
-		_owner->cache().remove(key);
+		cache->remove(key);
 	}
 }
 
@@ -261,6 +273,9 @@ Image *PhotoData::getReplyPreview(
 		Data::FileOrigin origin,
 		not_null<PeerData*> context,
 		bool spoiler) {
+	if (!mediaAccessible()) {
+		return nullptr;
+	}
 	if (!_replyPreview) {
 		_replyPreview = std::make_unique<Data::ReplyPreview>(this);
 	}
@@ -314,10 +329,19 @@ void PhotoData::collectLocalData(not_null<PhotoData*> local) {
 		return;
 	}
 
+	auto cache = static_cast<Storage::MediaCache*>(nullptr);
+	auto cacheChecked = false;
 	for (auto i = 0; i != kPhotoSizeCount; ++i) {
 		if (const auto from = local->_images[i].location.file().cacheKey()) {
 			if (const auto to = _images[i].location.file().cacheKey()) {
-				_owner->cache().copyIfEmpty(from, to);
+				if (!cacheChecked) {
+					cacheChecked = true;
+					cache = _owner->cacheFor(this, false);
+				}
+				if (!cache) {
+					break;
+				}
+				cache->copyIfEmpty(from, to);
 			}
 		}
 	}
@@ -337,6 +361,9 @@ void PhotoData::load(
 		Data::FileOrigin origin,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
+	if (!mediaAccessible()) {
+		return;
+	}
 	const auto valid = validSizeIndex(size);
 	const auto existing = existingSizeIndex(size);
 
@@ -428,12 +455,24 @@ void PhotoData::updateImages(
 		&& _inlineThumbnailBytes.isEmpty()) {
 		_inlineThumbnailBytes = inlineThumbnailBytes;
 	}
+	const auto cacheFor = [&](
+			const Data::CloudFile &file,
+			const ImageWithLocation &data) -> Storage::MediaCache* {
+		if (!data.location.valid() || !data.location.file().cacheKey()) {
+			return nullptr;
+		}
+		const auto hasBytes = !data.bytes.isEmpty()
+			|| (v::is<InMemoryLocation>(file.location.file().data)
+				&& !v::get<InMemoryLocation>(
+					file.location.file().data).bytes.isEmpty());
+		return hasBytes ? owner().cacheFor(this) : nullptr;
+	};
 	const auto update = [&](PhotoSize size, const ImageWithLocation &data) {
 		const auto index = PhotoSizeIndex(size);
 		Data::UpdateCloudFile(
 			_images[index],
 			data,
-			owner().cache(),
+			cacheFor(_images[index], data),
 			Data::kImageCacheTag,
 			[=](Data::FileOrigin origin) { load(size, origin); },
 			[=](QImage preloaded, QByteArray bytes) {
@@ -464,13 +503,13 @@ void PhotoData::updateImages(
 		Data::UpdateCloudFile(
 			_videoSizes->large,
 			videoLarge,
-			owner().cache(),
+			cacheFor(_videoSizes->large, videoLarge),
 			Data::kAnimationCacheTag,
 			[&](Data::FileOrigin origin) { loadVideo(large, origin); });
 		Data::UpdateCloudFile(
 			_videoSizes->small,
 			videoSmall,
-			owner().cache(),
+			cacheFor(_videoSizes->small, videoSmall),
 			Data::kAnimationCacheTag,
 			[&](Data::FileOrigin origin) { loadVideo(small, origin); });
 	}
@@ -478,6 +517,46 @@ void PhotoData::updateImages(
 
 bool PhotoData::hasAttachedStickers() const {
 	return _hasStickers;
+}
+
+bool PhotoData::isSecret() const {
+	return (_secretChatId != 0);
+}
+
+SecretChatId PhotoData::secretChatId() const {
+	return _secretChatId;
+}
+
+void PhotoData::setSecretChatId(SecretChatId chatId) {
+	_secretChatId = chatId;
+	_secretDataScrubbed = false;
+}
+
+void PhotoData::scrubSecretData() {
+	_secretDataScrubbed = true;
+	cancel();
+	if (const auto active = activeMediaView()) {
+		active->wipeBytes();
+	}
+	if (!_inlineThumbnailBytes.isEmpty()
+		&& _inlineThumbnailBytes.isDetached()) {
+		OPENSSL_cleanse(
+			_inlineThumbnailBytes.data(),
+			_inlineThumbnailBytes.size());
+	}
+	_inlineThumbnailBytes = QByteArray();
+	if (!_fileReference.isEmpty() && _fileReference.isDetached()) {
+		OPENSSL_cleanse(_fileReference.data(), _fileReference.size());
+	}
+	_fileReference = QByteArray();
+	_location = Core::FileLocation();
+	_replyPreview = nullptr;
+	for (auto &image : _images) {
+		image.clear();
+	}
+	_videoSizes = nullptr;
+	_dc = 0;
+	_access = 0;
 }
 
 int PhotoData::width() const {
@@ -493,7 +572,7 @@ MediaKey PhotoData::mediaKey() const {
 }
 
 const Core::FileLocation &PhotoData::location(bool check) const {
-	if (check && !_location.check()) {
+	if (check && !isSecret() && !_location.check()) {
 		const auto location = session().local().readFileLocation(mediaKey());
 		const auto that = const_cast<PhotoData*>(this);
 		if (!location.inMediaCache()) {
@@ -506,7 +585,9 @@ const Core::FileLocation &PhotoData::location(bool check) const {
 void PhotoData::setLocation(const Core::FileLocation &loc) {
 	if (!loc.inMediaCache() && loc.check()) {
 		_location = loc;
-		session().local().writeFileLocation(mediaKey(), _location);
+		if (!isSecret()) {
+			session().local().writeFileLocation(mediaKey(), _location);
+		}
 	}
 }
 
@@ -536,6 +617,9 @@ bool PhotoData::hasVideoSmall() const {
 }
 
 void PhotoData::loadVideo(Data::PhotoSize size, Data::FileOrigin origin) {
+	if (!mediaAccessible()) {
+		return;
+	}
 	if (!_videoSizes) {
 		return;
 	}

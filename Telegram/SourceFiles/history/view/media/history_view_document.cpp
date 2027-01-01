@@ -714,7 +714,8 @@ QSize Document::countOptimalSize() {
 			voice->transcribe->setOpened(true, nullptr);
 			setTranscribeText(tr::marked(saved->text), {});
 			timedTranscribe = !saved->units.empty();
-		} else if ((media && media->ttlSeconds())
+		} else if (!Api::CanUseCloudTranscription(history->peer)
+			|| (media && media->ttlSeconds())
 			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()
 			|| _realParent->isAdminLogEntry()
@@ -780,17 +781,6 @@ QSize Document::countOptimalSize() {
 
 	auto thumbed = Get<HistoryDocumentThumbed>();
 	const auto &st = fileLayout(thumbed != nullptr);
-	if (thumbed) {
-		const auto &location = _data->thumbnailLocation();
-		auto tw = style::ConvertScale(location.width());
-		auto th = style::ConvertScale(location.height());
-		if (tw > th) {
-			thumbed->thumbw = (tw * st.thumbSize) / th;
-		} else {
-			thumbed->thumbw = st.thumbSize;
-		}
-	}
-
 	auto maxWidth = st::msgFileMinWidth;
 
 	const auto tleft = st.padding.left() + st.thumbSize + st.thumbSkip;
@@ -1407,9 +1397,20 @@ void Document::validateThumbnail(
 		return;
 	}
 	const auto small = (rounding == Ui::BubbleRounding());
-	auto image = normal ? normal : blurred;
-	const auto imageWidth = thumbed->thumbw * style::DevicePixelRatio();
-	auto thumbnail = Images::Prepare(image->original(), imageWidth, {
+	auto image = (normal ? normal : blurred)->original();
+	if (image.height() > image.width()
+		|| (image.width() > image.height() && _data->hasThumbnail())) {
+		const auto side = std::min(image.width(), image.height());
+		image = image.copy(
+			(image.width() - side) / 2,
+			(image.height() - side) / 2,
+			side,
+			side);
+	}
+	const auto scaled = image.size().scaled(
+		outer * style::DevicePixelRatio(),
+		Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
+	auto thumbnail = Images::Prepare(std::move(image), scaled, {
 		.options = (normal ? Images::Option() : Images::Option::Blur)
 			| (small ? Images::Option::RoundSmall : Images::Option()),
 		.outer = outer,

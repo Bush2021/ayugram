@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_views.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/data_document.h"
@@ -36,19 +37,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_utility.h"
 #include "payments/payments_checkout_process.h"
 #include "payments/payments_non_panel_process.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/layers/generic_box.h"
+#include "ui/text/format_values.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/arc_angles.h"
 #include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "webrtc/webrtc_environment.h"
 #include "webview/webview_interface.h"
 #include "window/window_session_controller.h"
+
+#include <QSvgRenderer>
 
 #include "styles/style_chat.h"
 #include "styles/style_layers.h"
@@ -134,15 +140,27 @@ void PaintInterpolatedIcon(
 	p.restore();
 }
 
+TimeId TtlMediaDestroyAt(not_null<HistoryItem*> item) {
+	const auto media = item->mediaDestroyAt();
+	return media
+		? media
+		: item->history()->peer->isSecretChat()
+		? item->ttlDestroyAt()
+		: TimeId();
+}
+
 std::unique_ptr<Ui::TtlCountdown> MakeTtlCountdown(
 		not_null<HistoryItem*> item,
 		Fn<void()> repaint) {
 	const auto media = item->media();
-	const auto ttl = (media && !media->ttlSecondsSingleView())
+	const auto secretTtl = SecretChats::TimedMediaTtl(item);
+	const auto ttl = secretTtl
+		? crl::time(secretTtl)
+		: (media && !media->ttlSecondsSingleView())
 		? media->ttlSeconds()
 		: crl::time();
 	return Ui::MakeTtlCountdown(
-		item->mediaDestroyAt(),
+		TtlMediaDestroyAt(item),
 		ttl,
 		std::move(repaint));
 }
@@ -157,14 +175,15 @@ void PaintTtlLabel(
 	if (!media || media->ttlSecondsSingleView()) {
 		return;
 	}
-	const auto destroyAt = item->mediaDestroyAt();
+	const auto destroyAt = TtlMediaDestroyAt(item);
+	const auto secretTtl = SecretChats::TimedMediaTtl(item);
 	const auto seconds = (destroyAt > 0)
 		? std::max(destroyAt - base::unixtime::now(), TimeId(0))
-		: TimeId(media->ttlSeconds());
+		: TimeId(secretTtl ? secretTtl : media->ttlSeconds());
 	if (seconds <= 0) {
 		return;
 	}
-	const auto text = tr::lng_seconds_tiny(tr::now, lt_count, seconds);
+	const auto text = Ui::FormatTTLTiny(seconds);
 	const auto sti = context.imageStyle();
 	const auto padding = st::msgDateImgPadding;
 	const auto width = st::normalFont->width(text) + 2 * padding.x();

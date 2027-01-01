@@ -8,13 +8,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/settings/info_settings_widget.h"
 
 #include "info/info_memento.h"
+#include "info/info_wide_settings.h"
+#include "info/info_wrap_widget.h"
 #include "menu/menu_send.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_common_session.h"
+#include "settings/settings_search.h"
+#include "settings/settings_sidebar.h"
 #include "ui/ui_utility.h"
 
+#include "styles/style_settings.h"
+
 #include <QtCore/QCoreApplication>
+#include <QtGui/QPainter>
 
 // AyuGram includes
 #include "ayu/ui/settings/settings_main.h"
@@ -52,14 +59,24 @@ Widget::Widget(
 , _self(controller->key().settingsSelf())
 , _type(controller->section().settingsType())
 , _inner(setupFlexibleInnerWidget(
-		_type->create(
-			this,
-			controller->parentController(),
-			scroll(),
-			controller->wrapValue(
-			) | rpl::map([](Wrap wrap) { return (wrap == Wrap::Layer)
-				? ::Settings::Container::Layer
-				: ::Settings::Container::Section; })),
+		[&] {
+			const auto selection = WideSettings::SelectionFor(
+				controller->wrapWidget());
+			if (selection && _type == ::Settings::MainId()) {
+				return ::Settings::CreateSidebar(
+					this,
+					controller->parentController(),
+					selection);
+			}
+			return _type->create(
+				this,
+				controller->parentController(),
+				scroll(),
+				controller->wrapValue(
+				) | rpl::map([](Wrap wrap) { return (wrap == Wrap::Layer)
+					? ::Settings::Container::Layer
+					: ::Settings::Container::Section; }));
+		}(),
 		_flexibleScroll,
 		[=](Ui::RpWidget*) {
 			controller->stepDataReference() = SectionCustomTopBarData{
@@ -67,7 +84,9 @@ Widget::Widget(
 				.wrapValue = controller->wrapValue(),
 			};
 		}))
-, _pinnedToTop(_inner->createPinnedToTop(this))
+, _pinnedToTop(controller->wrapWidget()->sidebarSearch()
+	? nullptr
+	: _inner->createPinnedToTop(this))
 , _pinnedToBottom(_inner->createPinnedToBottom(this)) {
 	_inner->sectionShowOther(
 	) | rpl::on_next([=](Type type) {
@@ -91,7 +110,13 @@ Widget::Widget(
 		controller->removeFromStack(sections);
 	}, _inner->lifetime());
 
-	if (_pinnedToTop) {
+	if (const auto bar = controller->wrapWidget()->sidebarSearch();
+		bar && _type == ::Settings::Search::Id()) {
+		const auto search = static_cast<::Settings::Search*>(_inner.get());
+		search->bindField(bar->controller(), bar->field());
+		setScrollTopSkip(0);
+		::Settings::RoundSidebarResults(scroll(), _inner);
+	} else if (_pinnedToTop) {
 		_inner->widthValue(
 		) | rpl::on_next([=](int w) {
 			_pinnedToTop->resizeToWidth(w);
@@ -221,6 +246,9 @@ const Ui::RoundRect *Widget::bottomSkipRounding() const {
 }
 
 rpl::producer<bool> Widget::desiredShadowVisibility() const {
+	if (WideSettings::SelectionFor(controller()->wrapWidget())) {
+		return rpl::single(false);
+	}
 	return (_type == ::Settings::MainId()
 		|| _type == ::Settings::InformationId()
 		|| _type == ::Settings::AyuMain::Id())
@@ -255,7 +283,10 @@ rpl::producer<QString> Widget::titleBadge() {
 }
 
 void Widget::paintEvent(QPaintEvent *e) {
-	if (!_inner->paintOuter(this, maxVisibleHeight(), e->rect())) {
+	if (WideSettings::SelectionFor(controller()->wrapWidget())
+		&& _type == ::Settings::MainId()) {
+		QPainter(this).fillRect(e->rect(), st::boxDividerBg);
+	} else if (!_inner->paintOuter(this, maxVisibleHeight(), e->rect())) {
 		ContentWidget::paintEvent(e);
 	}
 }

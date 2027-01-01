@@ -311,13 +311,12 @@ VoiceLiveText::VoiceLiveText(
 	not_null<VoiceRecordButton*> level,
 	Fn<void()> settings,
 	Fn<void(QString)> send,
-	bool allowAiRewrite)
+	bool allowAi)
 : RpWidget(parent)
 , _show(std::move(show))
 , _st(st)
 , _recognizer(recognizer)
 , _submit(std::move(send))
-, _allowAiRewrite(allowAiRewrite)
 , _settings(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
 	this,
 	object_ptr<Ui::IconButton>(this, st.live.settings),
@@ -358,7 +357,8 @@ VoiceLiveText::VoiceLiveText(
 	&st.live.loading))
 , _shimmer(Ui::CreateChild<Ui::RpWidget>(_enhance->entity()))
 , _effects([=] { update(_textRect); })
-, _glow(kGlowRest) {
+, _glow(kGlowRest)
+, _allowAi(allowAi) {
 	const auto circle = [=](not_null<Ui::RpWidget*> button) {
 		button->paintOn([=](QPainter &p) {
 			auto hq = PainterHighQualityEnabler(p);
@@ -549,6 +549,19 @@ void VoiceLiveText::trimApplied(float64 origin) {
 	}
 	_cut = true;
 	_origin = origin;
+}
+
+std::optional<QString> VoiceLiveText::editedText() const {
+	return (_fixed || _head) ? std::make_optional(_shown) : std::nullopt;
+}
+
+void VoiceLiveText::restoreEditedText(QString text) {
+	_fixed = std::move(text);
+	refresh();
+}
+
+rpl::producer<> VoiceLiveText::edits() const {
+	return _edits.events();
 }
 
 std::optional<VoiceLiveText::Dictation> VoiceLiveText::dictation() const {
@@ -940,7 +953,9 @@ void VoiceLiveText::updateRow() {
 
 void VoiceLiveText::toggleRow(bool starting) {
 	const auto has = HasSendText(_shown);
-	const auto enhance = _paused && (has || _original || _styling);
+	const auto enhance = _allowAi
+		&& _paused
+		&& (has || _original || _styling);
 	const auto instant = anim::type::instant;
 	const auto fade = (_paused || starting || isHidden() || anim::Disabled())
 		? instant
@@ -955,8 +970,8 @@ void VoiceLiveText::toggleRow(bool starting) {
 	};
 	toggle(_language, !_paused, instant);
 	toggle(_send, !_paused && has, fade);
-	toggle(_enhance, enhance && _allowAiRewrite, instant);
-	toggle(_styles, enhance && _allowAiRewrite, instant);
+	toggle(_enhance, enhance, instant);
+	toggle(_styles, enhance, instant);
 	toggle(
 		_fieldSend,
 		_paused && has && !loadingShown(),
@@ -1091,6 +1106,9 @@ void VoiceLiveText::paintShimmer(QPainter &p) {
 
 void VoiceLiveText::setRowText(int available) {
 	if (_paused) {
+		if (!_allowAi) {
+			return;
+		}
 		// The button elides the full caption itself, keeping it as its name.
 		const auto enhance = _enhance->entity();
 		enhance->setText(
@@ -1232,6 +1250,7 @@ void VoiceLiveText::startEditing(QPoint point) {
 		if (text != _shown) {
 			_fixed = text;
 			refresh();
+			_edits.fire({});
 		}
 	}, field->lifetime());
 	field->heightChanges() | rpl::on_next([=] {
@@ -1251,7 +1270,7 @@ void VoiceLiveText::startEditing(QPoint point) {
 }
 
 void VoiceLiveText::showStyles() {
-	if (!_allowAiRewrite || _menu || _styling || !_paused) {
+	if (!_allowAi || _menu || _styling || !_paused) {
 		return;
 	}
 	_menu = base::make_unique_q<Ui::PopupMenu>(this, _st.live.menu);
@@ -1289,6 +1308,9 @@ void VoiceLiveText::showStyles() {
 }
 
 void VoiceLiveText::showStylesBox() {
+	if (!_allowAi) {
+		return;
+	}
 	_field = nullptr;
 	const auto source = _shown;
 	const auto fixed = _fixed || _head;
@@ -1304,7 +1326,7 @@ void VoiceLiveText::showStylesBox() {
 
 void VoiceLiveText::applyStyle(const Data::AiComposeTone *tone) {
 	const auto source = _original.value_or(_shown);
-	if (!_allowAiRewrite || _styling || !_paused || source.trimmed().isEmpty()) {
+	if (!_allowAi || _styling || !_paused || source.trimmed().isEmpty()) {
 		return;
 	}
 	_field = nullptr;
@@ -1364,6 +1386,7 @@ void VoiceLiveText::styled(
 		}
 		_fixed = text;
 	});
+	_edits.fire({});
 }
 
 void VoiceLiveText::styleFailed(const QString &error) {
@@ -1389,6 +1412,7 @@ void VoiceLiveText::reset() {
 		const auto original = base::take(_original);
 		_fixed = _originalFixed ? original : std::nullopt;
 	});
+	_edits.fire({});
 }
 
 void VoiceLiveText::swapText(Fn<void()> apply) {

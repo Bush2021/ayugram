@@ -29,7 +29,7 @@ public:
 		bool incomplete = false;
 		bool callsDisabled = false;
 		bool officialApp = false;
-		bool encryptedRequestsDisabled = false;
+		bool secretChatsDisabled = false;
 		int apiId = 0;
 		TimeId activeTime = 0;
 		TimeId createdTime = 0;
@@ -66,12 +66,24 @@ public:
 	void updateTTL(int days);
 	[[nodiscard]] rpl::producer<int> ttlDays() const;
 
+	[[nodiscard]] rpl::producer<uint64> settingErrors() const;
+
 	void toggleCallsDisabledHere(bool disabled) {
 		toggleCallsDisabled(0, disabled);
 	}
 	void toggleCallsDisabled(uint64 hash, bool disabled);
 	[[nodiscard]] bool callsDisabledHere() const;
 	[[nodiscard]] rpl::producer<bool> callsDisabledHereValue() const;
+
+	void toggleSecretChatsDisabledHere(bool disabled) {
+		toggleSecretChatsDisabled(0, disabled);
+	}
+	void toggleSecretChatsDisabled(uint64 hash, bool disabled);
+	[[nodiscard]] bool secretChatsDisabledHere() const;
+	[[nodiscard]] bool secretChatsDisableRequestedHere() const;
+	[[nodiscard]] rpl::producer<> secretChatsSettingErrors() const;
+	[[nodiscard]] rpl::producer<
+		bool> secretChatsDisabledHereValue() const;
 
 	[[nodiscard]] static QString ActiveDateString(TimeId active);
 
@@ -83,7 +95,14 @@ private:
 		std::vector<Fn<void(bool)>> callbacks;
 	};
 
+	enum class Setting {
+		Calls,
+		SecretChats,
+	};
+
+	void toggleDisabled(uint64 hash, bool disabled, Setting setting);
 	void refreshCallsDisabledHereFromCloud();
+	void refreshSecretChatsDisabledHereFromCloud();
 	void removeExpiredUnreviewed();
 	void reconcileAuthorizations(
 		const MTPaccount_Authorizations &result,
@@ -116,12 +135,18 @@ private:
 	mtpRequestId _ttlRequestId = 0;
 	rpl::variable<int> _ttlDays = 0;
 
-	base::flat_map<uint64, mtpRequestId> _toggleCallsDisabledRequests;
+	base::flat_map<uint64, bool> _pendingCallsDisabled;
+	bool _confirmedCallsDisabledHere = false;
+	rpl::event_stream<uint64> _settingErrors;
+	base::flat_map<uint64, bool> _pendingSecretChatsDisabled;
+	bool _confirmedSecretChatsDisabledHere = false;
+	rpl::event_stream<> _secretChatsSettingErrors;
 	base::flat_map<std::pair<uint64, uint64>, ReviewRequest> _reviewRequests;
 	base::flat_map<std::pair<uint64, uint64>, TimeId> _reviewed;
 	rpl::variable<bool> _reviewing = false;
 	base::Timer _reviewTimer;
 	rpl::variable<bool> _callsDisabledHere;
+	rpl::variable<bool> _secretChatsDisabledHere;
 
 	crl::time _lastReceived = 0;
 	rpl::lifetime _lifetime;

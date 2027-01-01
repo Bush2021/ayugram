@@ -33,6 +33,7 @@ constexpr auto kMinIvZoom = 25;
 constexpr auto kMaxIvZoom = 400;
 constexpr auto kLanguageCodesFormat = qint32(1);
 constexpr auto kPlainModePref = "plain_mode"_cs;
+constexpr auto kSecretMapPreviews = "secret-map-previews";
 
 [[nodiscard]] QString SerializeLanguage(QLocale::Language language) {
 	return (language > QLocale::C)
@@ -430,6 +431,7 @@ QByteArray Settings::serialize() const {
 		+ sizeof(qint32) // _mediaGridZoomStep
 		+ sizeof(qint32) // _pullToNextChannel
 		+ sizeof(qint32) // _chatFiltersTabsMode
+		+ sizeof(qint32) // _secretChatsLinkPreviews
 		+ sizeof(qint32)
 		+ sizeof(qint32)
 		+ ranges::accumulate(
@@ -619,6 +621,7 @@ QByteArray Settings::serialize() const {
 		stream << qint32(_mediaGridZoomStep);
 		stream << qint32(_pullToNextChannel.current() ? 1 : 0);
 		stream << qint32(_chatFiltersTabsMode.current());
+		stream << qint32(_secretChatsLinkPreviews ? 1 : 0);
 
 		stream << kLanguageCodesFormat;
 		stream << qint32(skipTranslationLanguageCodes.size());
@@ -738,6 +741,8 @@ void Settings::addFromSerialized(
 	qint32 cornerReaction = _cornerReaction.current() ? 1 : 0;
 	qint32 pullToNextChannel = _pullToNextChannel.current() ? 1 : 0;
 	qint32 chatFiltersTabsMode = qint32(_chatFiltersTabsMode.current());
+	auto secretChatsLinkPreviews
+		= qint32(_secretChatsLinkPreviews ? 1 : 0);
 	qint32 legacySkipTranslationForLanguage = _translateButtonEnabled ? 1 : 0;
 	qint32 skipTranslationLanguagesCount = 0;
 	std::vector<LanguageId> skipTranslationLanguages;
@@ -1179,6 +1184,9 @@ void Settings::addFromSerialized(
 		stream >> chatFiltersTabsMode;
 	}
 	if (!stream.atEnd()) {
+		stream >> secretChatsLinkPreviews;
+	}
+	if (!stream.atEnd()) {
 		auto tail = stream.device()->readAll();
 		auto tailStream = QDataStream(&tail, QIODevice::ReadOnly);
 		tailStream.setVersion(QDataStream::Qt_5_1);
@@ -1429,6 +1437,8 @@ void Settings::addFromSerialized(
 	_plainMode = readPref<bool>(kPlainModePref);
 	_cornerReaction = (cornerReaction == 1);
 	_pullToNextChannel = (pullToNextChannel == 1);
+	_secretChatsLinkPreviews = (secretChatsLinkPreviews == 1);
+	_secretMapPreviews = readPref<bool>(kSecretMapPreviews);
 	{
 		using Mode = Ui::ChatsFiltersTabsMode;
 		const auto uncheckedChatFiltersTabsMode = static_cast<Mode>(
@@ -1541,6 +1551,11 @@ void Settings::addFromSerialized(
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction(quickDialogAction);
 	_notificationsVolume = notificationsVolume;
 	_sendSilentByDefault = (sendSilentByDefault == 1);
+}
+
+void Settings::setSecretMapPreviews(bool enabled) {
+	writePref<bool>(kSecretMapPreviews, enabled);
+	_secretMapPreviews = enabled;
 }
 
 void Settings::clearPref(std::string_view key) {
@@ -2006,6 +2021,8 @@ void Settings::resetOnLastLogout() {
 	_chatFiltersHorizontal = false;
 	_chatFiltersTabsMode = Ui::ChatsFiltersTabsMode::Default;
 	_pullToNextChannel = true;
+	_secretChatsLinkPreviews = true;
+	_secretMapPreviews = false;
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction::Disabled;
 	_notificationsVolume = 100;
 

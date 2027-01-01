@@ -413,14 +413,12 @@ void SubmitPasscodeFields(const PasscodeFields &fields, Fn<void()> save) {
 	QObject::connect(second, &Ui::MaskedInputField::submitted, submit);
 }
 
-// The passcode this box creates is created straight in the wallet-only role,
-// through Storage::Domain::createPasscodeWithoutAppLock(): the app lock never
-// turns on, and neither the auto-lock nor the system unlock setting is
-// touched.
 void WalletPasscodeCreateBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
 		quint32 epoch,
+		bool lockApp,
+		rpl::producer<QString> about,
 		Fn<bool()> current,
 		Fn<void(WalletPasscodeCreated)> done) {
 	struct State {
@@ -440,7 +438,7 @@ void WalletPasscodeCreateBox(
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
 			box,
-			tr::lng_wallet_protection_create_about(),
+			std::move(about),
 			st::boxLabel),
 		st::walletProtectionIntroMargin);
 
@@ -481,15 +479,6 @@ void WalletPasscodeCreateBox(
 		state->typed = SecureBytes(utf8);
 		cSetPasscodeBadTries(0);
 		setBusy(true);
-		// One derivation on the worker, the new passcode's key_data wrap, and
-		// one logical write in the wallet-only role:
-		// createPasscodeWithoutAppLock() keeps the verified open wrap, so the
-		// launch lock never turns on and nothing is left half-created. That
-		// entry checks again at the write itself that no passcode exists
-		// yet: a passcode another window created while the derivation ran
-		// is refused with NeedsVerification, and this box closes with nothing
-		// created. That window's write has already set the chooser's
-		// passcodeChanged latch, which turns the empty answer into a close.
 		Storage::DeriveOnWorker(
 			local.prepareNewWrap(utf8),
 			crl::guard(box, [=](Storage::PasscodeDerivation &&derived) {
@@ -499,8 +488,9 @@ void WalletPasscodeCreateBox(
 					return;
 				}
 				auto &local = weakSession->domain().local();
-				const auto set = local.createPasscodeWithoutAppLock(
-					std::move(derived));
+				const auto set = lockApp
+					? local.setPasscode(std::move(derived), {})
+					: local.createPasscodeWithoutAppLock(std::move(derived));
 				if (!weak || !weakSession || state->reported) {
 					return;
 				}
@@ -1311,6 +1301,8 @@ void KeyProtectionBox(
 				WalletPasscodeCreateBox,
 				show,
 				state->epoch,
+				false,
+				tr::lng_wallet_protection_create_about(),
 				current,
 				crl::guard(weak, [=](WalletPasscodeCreated result) {
 					if (!weakSession || state->reported
@@ -1467,6 +1459,31 @@ ProtectionProvider *ProtectionProviderFor(VaultKind kind) {
 			return (provider->kind() == kind);
 		});
 	return (i != end(list)) ? i->get() : nullptr;
+}
+
+void RequestProfilePasscode(
+	std::shared_ptr<Main::SessionShow> show,
+	rpl::producer<QString> createAbout,
+	Fn<void(SecureBytes)> done) {
+	if (show->session().domain().local().hasPasscode()) {
+		show->showBox(Box(WalletPasscodeBox, WalletPasscodeBoxArgs{
+			.show = show,
+			.check = WalletPasscodeCheck::KeyData,
+			.passed = [=](WalletPasscodeGate gate) { done(std::move(
+				gate.passcode)); },
+			.cancelled = [=] { done({}); },
+		}));
+	} else {
+		show->showBox(Box(
+			WalletPasscodeCreateBox,
+			show,
+			show->session().wallet().vault().clearEpoch(),
+			true,
+			std::move(createAbout),
+			[=] { return show->valid(); },
+			[=](WalletPasscodeCreated result) { done(std::move(
+				result.passcode)); }));
+	}
 }
 
 void MintVerificationOnWorker(

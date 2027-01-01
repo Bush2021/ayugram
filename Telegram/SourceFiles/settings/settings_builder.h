@@ -155,6 +155,7 @@ struct WidgetContext {
 	Fn<bool()> isPaused;
 	HighlightRegistry *highlights = nullptr;
 	rpl::producer<> showFinished = nullptr;
+	const rpl::variable<Type> *selection = nullptr;
 	[[nodiscard]] QStringView previewControlId() const {
 		return highlights
 			? QStringView(highlights->controlId)
@@ -244,6 +245,7 @@ public:
 		QString id;
 		QStringList altIds;
 		rpl::producer<QString> title;
+		Type targetSection;
 		rpl::producer<QString> label;
 		bool credits = false;
 		Fn<void()> onClick;

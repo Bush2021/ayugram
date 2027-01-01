@@ -189,6 +189,13 @@ public:
 		not_null<GameData*> game);
 	not_null<HistoryItem*> addNewLocalMessage(not_null<HistoryItem*> item);
 
+	void addCreatedOlderLocalSlice(
+		const std::vector<not_null<HistoryItem*>> &items);
+	void addCreatedLocalSliceBefore(
+		MsgId beforeId,
+		const std::vector<not_null<HistoryItem*>> &items);
+	void addCreatedLocalMessage(not_null<HistoryItem*> item);
+
 	not_null<HistoryItem*> addSponsoredMessage(
 		MsgId id,
 		Data::SponsoredFrom from,
@@ -243,6 +250,7 @@ public:
 	void setUnreadCount(int newUnreadCount, MsgId removedId = 0);
 	[[nodiscard]] MsgId pendingReadTill() const;
 	void setPendingReadTill(MsgId till);
+	void setUnreadCountSuppressed(bool suppressed);
 	void setUnreadMark(bool unread);
 	void setFakeUnreadWhileOpened(bool enabled);
 	[[nodiscard]] bool fakeUnreadWhileOpened() const;
@@ -485,6 +493,7 @@ public:
 	void updateCommunityRegistration();
 	void communityChatsListDateChanged(TimeId wasDate);
 	[[nodiscard]] bool isLinkedCommunityMember() const;
+	void setupLocalOnlyEntry();
 
 	// Interface for Data::Histories.
 	void setInboxReadTill(MsgId upTo);
@@ -722,6 +731,7 @@ private:
 	std::optional<int> _unreadCount;
 	MsgId _pendingReadTill = 0;
 	int _pendingReadCount = 0;
+	bool _unreadCountSuppressed = false;
 	int _unreadPollVotesCount = 0;
 	std::optional<HistoryItem*> _lastMessage;
 	std::optional<HistoryItem*> _lastServerMessage;

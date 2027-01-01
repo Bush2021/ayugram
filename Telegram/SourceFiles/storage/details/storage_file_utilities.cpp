@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "core/version.h"
 #include "mtproto/mtproto_auth_key.h"
+#include "secret_chats/secret_chats_encryption.h"
 
 #include <crl/crl_object_on_thread.h>
 #include <openssl/core_names.h>
@@ -119,7 +120,9 @@ public:
 	void write(WriteEntry &&entry);
 	[[nodiscard]] bool writeSync(WriteEntry &&entry);
 	void remove(RemoveEntry &&entry);
+	void writeChecked(WriteEntry entry, FnMut<void(bool)> done);
 	void sync();
+	void syncAsync(FnMut<void()> done);
 	void stop();
 
 private:
@@ -206,19 +209,18 @@ bool WriteManager::writeNow(WriteEntry &&entry) {
 	QSaveFile save;
 	if (open(save, 's')) {
 		const auto written = write(save);
-		if (save.commit()) {
+		if (!written || save.error() != QFileDevice::NoError) {
+			LOG(("Storage Error: Could not write '%1': %2."
+				).arg(safe, reason(save)));
+			save.cancelWriting();
+		} else if (save.commit()) {
 			QFile::remove(simple);
 			QFile::remove(backup);
-			const auto ok = written
-				&& (save.error() == QFileDevice::NoError);
-			if (!ok) {
-				LOG(("Storage Error: Could not write '%1': %2."
-					).arg(safe, reason(save)));
-			}
-			return ok;
+			return true;
+		} else {
+			LOG(("Storage Error: Could not commit '%1': %2."
+				).arg(safe, reason(save)));
 		}
-		LOG(("Storage Error: Could not commit '%1': %2."
-			).arg(safe, reason(save)));
 	}
 	QFile plain;
 	if (open(plain, '0')) {
@@ -234,12 +236,12 @@ bool WriteManager::writeNow(WriteEntry &&entry) {
 			QFile::remove(simple);
 			return false;
 		}
-		QFile::remove(backup);
 		if (base::Platform::RenameWithOverwrite(simple, safe)) {
+			QFile::remove(backup);
 			return true;
 		}
 		const auto renameError = qt_error_string();
-		QFile::remove(safe);
+		QFile::remove(simple);
 		LOG(("Storage Error: Could not rename '%1' to '%2' (%3), removing."
 			).arg(simple, safe, renameError));
 	}
@@ -351,6 +353,23 @@ bool AsyncWriteManager::writeSync(WriteEntry &&entry) {
 	return result;
 }
 
+void AsyncWriteManager::writeChecked(
+		WriteEntry entry,
+		FnMut<void(bool)> done) {
+	Expects(!_finished);
+
+	if (!_manager) {
+		_manager.emplace();
+	}
+	_manager->with([
+		entry = std::move(entry),
+		done = std::move(done)
+	](WriteManager &manager) mutable {
+		const auto ok = manager.writeSync(std::move(entry));
+		crl::on_main([done = std::move(done), ok]() mutable { done(ok); });
+	});
+}
+
 void AsyncWriteManager::remove(RemoveEntry &&entry) {
 	Expects(!_finished);
 
@@ -368,6 +387,17 @@ void AsyncWriteManager::sync() {
 			manager.writeSyncAll();
 		});
 	}
+}
+
+void AsyncWriteManager::syncAsync(FnMut<void()> done) {
+	if (!_manager) {
+		crl::on_main(std::move(done));
+		return;
+	}
+	_manager->with([done = std::move(done)](WriteManager &manager) mutable {
+		manager.writeSyncAll();
+		crl::on_main(std::move(done));
+	});
 }
 
 void AsyncWriteManager::stop() {
@@ -394,6 +424,9 @@ QString ToFilePart(FileKey val) {
 }
 
 bool KeyAlreadyUsed(QString &name) {
+	if (QFileInfo::exists(name)) {
+		return true;
+	}
 	name += '0';
 	if (QFileInfo::exists(name)) {
 		return true;
@@ -403,6 +436,10 @@ bool KeyAlreadyUsed(QString &name) {
 		return true;
 	}
 	name[name.size() - 1] = 's';
+	if (QFileInfo::exists(name)) {
+		return true;
+	}
+	name[name.size() - 1] = 'c';
 	if (QFileInfo::exists(name)) {
 		return true;
 	}
@@ -426,11 +463,15 @@ FileKey GenerateKey(const QString &basePath) {
 void ClearKey(const FileKey &key, const QString &basePath) {
 	QString name;
 	name.reserve(basePath.size() + 0x11);
-	name.append(basePath).append(ToFilePart(key)).append('0');
+	name.append(basePath).append(ToFilePart(key));
+	QFile::remove(name);
+	name.append('0');
 	QFile::remove(name);
 	name[name.size() - 1] = '1';
 	QFile::remove(name);
 	name[name.size() - 1] = 's';
+	QFile::remove(name);
+	name[name.size() - 1] = 'c';
 	QFile::remove(name);
 }
 
@@ -446,7 +487,7 @@ MTP::AuthKeyPtr CreateLocalKey(
 		const QByteArray &passcode,
 		const QByteArray &salt) {
 	const auto s = bytes::make_span(salt);
-	const auto hash = openssl::Sha512(s, bytes::make_span(passcode), s);
+	auto hash = openssl::Sha512(s, bytes::make_span(passcode), s);
 	const auto iterationsCount = passcode.isEmpty()
 		? 1 // Don't slow down for no password.
 		: kStrongIterationsCount;
@@ -461,7 +502,10 @@ MTP::AuthKeyPtr CreateLocalKey(
 		EVP_sha512(),
 		key.size(),
 		reinterpret_cast<unsigned char*>(key.data()));
-	return std::make_shared<MTP::AuthKey>(key);
+	auto result = std::make_shared<MTP::AuthKey>(key);
+	OPENSSL_cleanse(hash.data(), hash.size());
+	OPENSSL_cleanse(&key, sizeof(key));
+	return result;
 }
 
 MTP::AuthKeyPtr CreateLegacyLocalKey(
@@ -626,6 +670,7 @@ FileReadDescriptor::~FileReadDescriptor() {
 		}
 		buffer.setBuffer(nullptr);
 	}
+	SecretChats::WipeAndClear(data);
 }
 
 void FileReadDescriptor::setData(QByteArray bytes, qint64 position) {
@@ -714,6 +759,16 @@ void FileWriteDescriptor::writeEncrypted(
 }
 
 bool FileWriteDescriptor::finish() {
+	return finishWith(nullptr);
+}
+
+void FileWriteDescriptor::finishAsync(FnMut<void(bool)> done) {
+	Expects(!_sync && _stream.device() && done);
+
+	finishWith(std::move(done));
+}
+
+bool FileWriteDescriptor::finishWith(FnMut<void(bool)> done) {
 	if (!_stream.device()) {
 		return _result;
 	}
@@ -732,7 +787,9 @@ bool FileWriteDescriptor::finish() {
 		.data = _safeData,
 		.md5 = QByteArray((const char*)_md5.result(), 0x10)
 	};
-	if (_sync) {
+	if (done) {
+		Manager.writeChecked(std::move(entry), std::move(done));
+	} else if (_sync) {
 		_result = Manager.writeSync(std::move(entry));
 	} else {
 		Manager.write(std::move(entry));
@@ -761,7 +818,7 @@ bool FileWriteDescriptor::finish() {
 	return encrypted;
 }
 
-bool ReadFile(
+FileReadOutcome ReadFileClassified(
 		FileReadDescriptor &result,
 		const QString &name,
 		const QString &basePath) {
@@ -792,9 +849,12 @@ bool ReadFile(
 			toTry[0][toTry[0].size() - 1] = '1';
 		}
 	}
+	auto attempted = false;
+	auto contentFailed = false;
 	for (int32 i = 0; i < 2; ++i) {
 		QString fname(toTry[i]);
 		if (fname.isEmpty()) break;
+		attempted = true;
 
 		QFile f(fname);
 		if (!f.open(QIODevice::ReadOnly)) {
@@ -808,12 +868,14 @@ bool ReadFile(
 		if (f.read(magic, TdfMagicLen) != TdfMagicLen) {
 			DEBUG_LOG(("App Info: failed to read magic from '%1'"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 		if (memcmp(magic, TdfMagic, TdfMagicLen)) {
 			DEBUG_LOG(("App Info: bad magic %1 in '%2'").arg(
 				Logs::mb(magic, TdfMagicLen).str(),
 				name));
+			contentFailed = true;
 			continue;
 		}
 
@@ -822,6 +884,7 @@ bool ReadFile(
 		if (f.read((char*)&version, sizeof(version)) != sizeof(version)) {
 			DEBUG_LOG(("App Info: failed to read version from '%1'"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 		if (version > AppVersion) {
@@ -829,6 +892,7 @@ bool ReadFile(
 				).arg(version
 				).arg(name
 				).arg(AppVersion));
+			contentFailed = true;
 			continue;
 		}
 
@@ -838,6 +902,7 @@ bool ReadFile(
 		if (dataSize < 0) {
 			DEBUG_LOG(("App Info: bad file '%1', could not read sign part"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 
@@ -850,6 +915,7 @@ bool ReadFile(
 		if (memcmp(md5.result(), bytes.constData() + dataSize, 16)) {
 			DEBUG_LOG(("App Info: bad file '%1', signature did not match"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 
@@ -867,9 +933,21 @@ bool ReadFile(
 			QFile::remove(toTry[1 - i]);
 		}
 
-		return true;
+		return FileReadOutcome::Success;
 	}
-	return false;
+	return contentFailed
+		? FileReadOutcome::Corrupt
+		: (attempted
+			? FileReadOutcome::OpenFailed
+			: FileReadOutcome::NotFound);
+}
+
+bool ReadFile(
+		FileReadDescriptor &result,
+		const QString &name,
+		const QString &basePath) {
+	return ReadFileClassified(result, name, basePath)
+		== FileReadOutcome::Success;
 }
 
 bool DecryptLocal(
@@ -958,6 +1036,10 @@ void ScheduleRemoveFolder(const QString &path) {
 
 void Sync() {
 	Manager.sync();
+}
+
+void SyncAsync(FnMut<void()> done) {
+	Manager.syncAsync(std::move(done));
 }
 
 void Finish() {

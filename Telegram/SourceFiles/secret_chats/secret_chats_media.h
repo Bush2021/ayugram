@@ -1,0 +1,73 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include "data/data_peer_id.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_media_tl.h"
+#include "secret_scheme.h"
+#include "storage/details/storage_secret_chat_deletion_snapshot.h"
+
+class PhotoData;
+class DocumentData;
+struct FilePrepareResult;
+struct TextWithTags;
+
+namespace Main {
+class Session;
+} // namespace Main
+
+namespace SecretChats {
+
+struct HistoryRecord;
+
+[[nodiscard]] QByteArray EncodePhotoJpeg(
+	const QImage &image,
+	int quality,
+	bool progressive);
+
+struct MaterializedMedia {
+	std::optional<MTPMessageMedia> location;
+	PhotoData *photo = nullptr;
+	DocumentData *document = nullptr;
+	QString caption;
+};
+
+[[nodiscard]] std::optional<MaterializedMedia> MaterializeMedia(
+	not_null<Main::Session*> session,
+	const HistoryRecord &record,
+	SecretChatId chatId);
+
+[[nodiscard]] bool MediaIsPhoto(
+	const SecretApi::MTPDecryptedMessageMedia &media);
+
+[[nodiscard]] QByteArray MediaThumbBytes(
+	const SecretApi::MTPDecryptedMessageMedia &media);
+
+[[nodiscard]] auto BuildOutgoingMedia(
+	const FilePrepareResult &prepared,
+	const FileSecret &secret,
+	const QString &caption)
+-> std::optional<SecretApi::MTPDecryptedMessageMedia>;
+
+[[nodiscard]] auto BuildExternalDocument(
+	const MTPDocument &document,
+	const QString &shortName)
+-> std::optional<SecretApi::MTPDecryptedMessageMedia>;
+
+[[nodiscard]] auto BuildExternalDocument(
+	not_null<DocumentData*> document,
+	const QString &shortName)
+-> std::optional<SecretApi::MTPDecryptedMessageMedia>;
+
+[[nodiscard]] std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
+	not_null<DocumentData*> document,
+	QByteArray content,
+	TextWithTags caption);
+
+} // namespace SecretChats

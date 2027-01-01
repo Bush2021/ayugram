@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "data/data_pts_waiter.h"
+#include "secret_chats/secret_chats_task.h"
 
 class ApiWrap;
 class History;
@@ -24,6 +25,10 @@ class Session;
 namespace ChatHelpers {
 struct EmojiInteractionsBunch;
 } // namespace ChatHelpers
+
+namespace Core::SecretChatsSelftests {
+struct Access;
+} // namespace Core::SecretChatsSelftests
 
 namespace Api {
 
@@ -77,6 +82,8 @@ public:
 	}
 
 private:
+	friend struct Core::SecretChatsSelftests::Access;
+
 	enum class ChannelDifferenceRequest {
 		Unknown,
 		PtsGapOrShortPoll,
@@ -111,7 +118,23 @@ private:
 	void getChannelDifference(
 		not_null<ChannelData*> channel,
 		ChannelDifferenceRequest from = ChannelDifferenceRequest::Unknown);
-	void differenceDone(const MTPupdates_Difference &result);
+	void stateReceived(const MTPupdates_State &state);
+	void applyCloudState(const MTPupdates_State &state);
+	SecretChats::Task<> finishState(int32 qts);
+	SecretChats::Task<> finishEmptyDifference(int32 qts, uint64 recovery);
+	void processDifference(
+		const MTPupdates_Difference &result,
+		TimeId observed,
+		uint64 recovery);
+	SecretChats::Task<> applySnapshot(
+		QVector<MTPUpdate> encrypted,
+		QVector<MTPEncryptedMessage> messages,
+		base::flat_map<int32, bool> discards,
+		MTPupdates_State state,
+		std::optional<int32> slicePts,
+		TimeId observed,
+		uint64 recovery,
+		base::flat_map<int32, int64> receiptLimits);
 	void differenceFail(const MTP::Error &error);
 	void feedDifference(
 		const MTPVector<MTPUser> &users,
@@ -119,7 +142,6 @@ private:
 		const MTPVector<MTPMessage> &msgs,
 		const MTPVector<MTPUpdate> &other,
 		const MTPVector<MTPForumTopic> *topics);
-	void stateDone(const MTPupdates_State &state);
 	void setState(int32 pts, int32 date, int32 qts, int32 seq);
 	void channelDifferenceDone(
 		not_null<ChannelData*> channel,
@@ -186,6 +208,8 @@ private:
 
 	int32 _updatesDate = 0;
 	int32 _updatesQts = -1;
+	bool _applyingSnapshot = false;
+	bool _updatesAfterSnapshot = false;
 	int32 _updatesSeq = 0;
 	base::Timer _noUpdatesTimer;
 	base::Timer _onlineTimer;

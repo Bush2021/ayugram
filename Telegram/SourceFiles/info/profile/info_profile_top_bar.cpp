@@ -66,6 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_menu_item.h"
 #include "info/info_memento.h"
+#include "info/info_wide_settings.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_animation.h"
 #include "lottie/lottie_multi_player.h"
@@ -80,6 +81,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/stars_rating.h"
 #include "ui/controls/swipe_handler.h"
 #include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic_transition.h"
 #include "ui/effects/animated_string.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/numbers_animation.h"
@@ -167,6 +169,7 @@ private:
 
 };
 
+constexpr auto kUserpicRemovalDelay = crl::time(300);
 constexpr auto kWaitBeforeGiftBadge = crl::time(1000);
 constexpr auto kGiftBadgeGlares = 3;
 constexpr auto kMinPatternRadius = 8;
@@ -387,6 +390,7 @@ TopBar::TopBar(
 , _peer(descriptor.peer
 	? descriptor.peer
 	: descriptor.key.peer())
+, _profilePeer(ProfilePeer(_peer))
 , _topic(descriptor.key.topic())
 , _key(descriptor.key)
 , _wrap(std::move(descriptor.wrap))
@@ -399,7 +403,7 @@ TopBar::TopBar(
 	this,
 	st::infoBotVerifyBadge,
 	&_peer->session(),
-	BotVerifyBadgeForPeer(_peer),
+	BotVerifyBadgeForPeer(_profilePeer),
 	nullptr,
 	Fn<bool()>([=, controller = descriptor.controller] {
 		return controller->isGifPausedAtLeastFor(
@@ -407,7 +411,7 @@ TopBar::TopBar(
 	})))
 , _badgeContent(_savedMessages
 	? rpl::producer<Badge::Content>(rpl::single(Badge::Content()))
-	: BadgeContentForPeer(_peer))
+	: BadgeContentForPeer(_profilePeer))
 , _gifPausedChecker([=, controller = descriptor.controller] {
 	return controller->isGifPausedAtLeastFor(Window::GifPauseReason::Layer);
 })
@@ -422,14 +426,14 @@ TopBar::TopBar(
 	this,
 	st::infoPeerBadge,
 	&_peer->session(),
-	VerifiedContentForPeer(_peer),
+	VerifiedContentForPeer(_profilePeer),
 	nullptr,
 	_gifPausedChecker))
 , _exteraBadge(std::make_unique<Badge>(
 	this,
 	st::infoPeerBadge,
 	&_peer->session(),
-	ExteraBadgeTypeFromPeer(_peer),
+	ExteraBadgeTypeFromPeer(_profilePeer),
 	nullptr,
 	_gifPausedChecker))
 , _hasActions(!_savedMessages
@@ -448,12 +452,12 @@ TopBar::TopBar(
 			: st::infoProfileTopBarActionButtonsHeight);
 }())
 , _title(this, nameValue(), _st.title)
-, _starsRating((_peer->isUser() && !_savedMessages)
+, _starsRating((_profilePeer->isUser() && !_savedMessages)
 	? std::make_unique<Ui::StarsRating>(
 		this,
 		descriptor.controller->uiShow(),
 		_peer->isSelf() ? QString() : _peer->shortName(),
-		Data::StarsRatingValue(_peer),
+		Data::StarsRatingValue(_profilePeer),
 		(_peer->isSelf()
 			? [=] { return _peer->owner().pendingStarsRating(); }
 			: Fn<Data::StarsRatingPending()>()))
@@ -549,7 +553,7 @@ TopBar::TopBar(
 			std::move(badgeUpdates),
 			_badge->updated());
 
-		_badge->setPremiumClickCallback([controller, peer = _peer] {
+		_badge->setPremiumClickCallback([controller, peer = _profilePeer] {
 			::Settings::ShowEmojiStatusPremium(controller, peer);
 		});
 	}
@@ -564,11 +568,11 @@ TopBar::TopBar(
 			_botVerify->updated());
 	}
 	if (_exteraBadge) {
-		const auto isCustomBadge = isCustomBadgePeer(getBareID(_peer));
-		const auto isExtera = isExteraPeer(getBareID(_peer));
-		const auto isSupporter = isSupporterPeer(getBareID(_peer));
+		const auto isCustomBadge = isCustomBadgePeer(getBareID(_profilePeer));
+		const auto isExtera = isExteraPeer(getBareID(_profilePeer));
+		const auto isSupporter = isSupporterPeer(getBareID(_profilePeer));
 		if (isExtera || isSupporter || isCustomBadge) {
-			_exteraBadge->setPremiumClickCallback(badgeClickHandler(_peer));
+			_exteraBadge->setPremiumClickCallback(badgeClickHandler(_profilePeer));
 		}
 		badgeUpdates = rpl::merge(
 			std::move(badgeUpdates),
@@ -665,12 +669,13 @@ TopBar::TopBar(
 			return false;
 		}) | rpl::to_empty,
 		_peer->session().changes().peerFlagsValue(
-			_peer,
+			_profilePeer,
 			Data::PeerUpdate::Flag::EmojiStatus
 				| Data::PeerUpdate::Flag::ColorProfile) | rpl::to_empty
 	) | rpl::on_next([=] {
 		if (_pinnedToTopGiftsFirstTimeShowed) {
-			_peer->session().recentSharedGifts().clearLastRequestTime(_peer);
+			_peer->session().recentSharedGifts().clearLastRequestTime(
+				_profilePeer);
 			setupPinnedToTopGifts(controller);
 		} else {
 			updateCollectibleStatus();
@@ -853,7 +858,7 @@ void TopBar::updateCollectibleStatus() {
 		? *_localPatternEmojiId
 		: collectible && collectible->patternDocumentId
 		? collectible->patternDocumentId
-		: _peer->profileBackgroundEmojiId();
+		: _profilePeer->profileBackgroundEmojiId();
 	if (patternEmojiId) {
 		const auto document = _peer->owner().document(patternEmojiId);
 		if (!_patternEmoji
@@ -1642,13 +1647,7 @@ Fn<void()> TopBar::setupUserpicButton(
 		_userpicUniqueKey = InMemoryKey();
 		_refreshUserpicInteraction();
 		updateVideoUserpic();
-		_peer->session().downloaderTaskFinished(
-		) | rpl::filter([=] {
-			return !Ui::PeerUserpicLoading(_userpicView);
-		}) | rpl::on_next([=] {
-			update();
-			_userpicLoadingLifetime.destroy();
-		}, _userpicLoadingLifetime);
+		_userpicLoadingLifetime.destroy();
 		Ui::PostponeCall(this, [=] {
 			update();
 		});
@@ -1922,7 +1921,6 @@ void TopBar::startUploadOverlay() {
 	if (_uploadOverlay && _uploadOverlay->uploading()) {
 		return;
 	}
-	_waitingUserpicCloudLoad = true;
 	_uploadOverlay = std::make_unique<Ui::UploadProgressOverlay>(
 		[=] { update(); });
 	_uploadOverlay->start();
@@ -2129,7 +2127,7 @@ std::optional<Data::ColorProfileSet> TopBar::effectiveColorProfile() const {
 			*_localColorProfileIndex)
 		: _source == Source::Preview
 		? std::nullopt
-		: _peer->session().api().peerColors().colorProfileFor(_peer);
+		: _peer->session().api().peerColors().colorProfileFor(_profilePeer);
 }
 
 auto TopBar::effectiveCollectible() const
@@ -2138,7 +2136,7 @@ auto TopBar::effectiveCollectible() const
 		? _localCollectible
 		: _localColorProfileIndex
 		? nullptr
-		: _peer->emojiStatusId().collectible;
+		: _profilePeer->emojiStatusId().collectible;
 }
 
 bool TopBar::clipTouchesRoundedCorners(const QRect &clip) const {
@@ -2170,10 +2168,16 @@ void TopBar::paintEdges(
 }
 
 void TopBar::paintEdges(QPainter &p, const QRect &clip) const {
-	if (!_solidBg) {
-		paintEdges(p, clip, st::boxDividerBg);
-	} else {
+	if (_solidBg) {
 		paintEdges(p, clip, *_solidBg);
+		return;
+	}
+	paintEdges(p, clip, st::boxDividerBg);
+	if (const auto tint = WideSettings::ProfileTintOpacity(parentWidget())) {
+		const auto was = p.opacity();
+		p.setOpacity(was * tint);
+		paintEdges(p, clip, st::boxBg);
+		p.setOpacity(was);
 	}
 }
 
@@ -3075,62 +3079,69 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 	const auto key = _peer->userpicUniqueKey(_userpicView);
 	const auto ayuState = AyuUserpic::PackedState();
 	const auto overlayActive = _uploadOverlay && _uploadOverlay->shown();
-	const auto awaitingCloud = _waitingUserpicCloudLoad
-		&& !_peer->userpicCloudImage(_userpicView);
+	if (_userpicRemoval && _userpicView.cloud) {
+		_userpicRemoval = nullptr;
+	} else if (!_userpicView.cloud
+		&& _hasUserpicFrame
+		&& !overlayActive
+		&& !_userpicRemoval) {
+		_userpicRemoval = std::make_unique<base::Timer>([=] {
+			update(userpicGeometry());
+		});
+		_userpicRemoval->callOnce(kUserpicRemovalDelay);
+	}
+	const auto loading = Ui::PeerUserpicLoading(_userpicView);
+	if (loading && !_userpicLoadingLifetime) {
+		_peer->session().downloaderTaskFinished(
+		) | rpl::filter([=] {
+			return !Ui::PeerUserpicLoading(_userpicView);
+		}) | rpl::on_next([=] {
+			_userpicLoadingLifetime.destroy();
+			update(userpicGeometry());
+		}, _userpicLoadingLifetime);
+	}
 	if (!overlayActive
-		&& !awaitingCloud
+		&& (!_userpicRemoval || !_userpicRemoval->isActive())
+		&& (!loading || _cachedUserpic.isNull())
 		&& (_userpicUniqueKey != key || _userpicAyuState != ayuState)) {
-		_waitingUserpicCloudLoad = false;
+		_userpicRemoval = nullptr;
+		_hasUserpicFrame = !loading && _userpicView.cloud;
 		_userpicUniqueKey = key;
 		_userpicAyuState = ayuState;
-		const auto fullSize = st::infoProfileTopBarPhotoSize;
-		const auto scaled = fullSize * style::DevicePixelRatio();
-		auto image = QImage();
-		if (const auto broadcast = _peer->monoforumBroadcast()) {
-			const auto ayuOverride = AyuUserpic::ShouldOverrideShape(
-				Ui::PeerUserpicShape::Monoforum);
-			image = PeerData::GenerateUserpicImage(
-				broadcast,
-				_userpicView,
-				scaled,
-				ayuOverride
-					? std::optional<int>(
-						AyuUserpic::ComputeRadius(scaled))
-					: std::optional<int>(0));
-			if (!ayuOverride) {
-				if (_monoforumMask.isNull()) {
-					_monoforumMask = Ui::MonoforumShapeMask(Size(scaled));
-				}
-				constexpr auto kFormat = QImage::Format_ARGB32_Premultiplied;
-				if (image.format() != kFormat) {
-					image = std::move(image).convertToFormat(kFormat);
-				}
-				auto q = QPainter(&image);
-				q.setCompositionMode(
-					QPainter::CompositionMode_DestinationIn);
-				q.drawImage(
-					Rect(image.size() / image.devicePixelRatio()),
-					_monoforumMask);
-				q.end();
-			}
-		} else {
-			const auto radius = (_source == Source::Community)
-				? std::optional<int>(
-					AyuUserpic::ShouldOverrideShape(
-						Ui::PeerUserpicShape::Forum)
-						? AyuUserpic::ComputeRadius(scaled)
-						: int(
-							scaled
-							* Ui::ForumUserpicRadiusMultiplier()))
-				: std::nullopt;
-			image = PeerData::GenerateUserpicImage(
-				_peer,
-				_userpicView,
-				scaled,
-				radius);
+		const auto shape = _peer->monoforumBroadcast()
+			? Ui::PeerUserpicShape::Monoforum
+			: (_source == Source::Community || _peer->isForum())
+			? Ui::PeerUserpicShape::Forum
+			: Ui::PeerUserpicShape::Circle;
+		_peer->prepareUserpic(
+			_userpicView,
+			st::infoProfileTopBarPhotoSize,
+			shape);
+		auto image = std::move(_userpicView.cached);
+		image.setDevicePixelRatio(style::DevicePixelRatio());
+		if (_cachedUserpic.isNull() || _videoUserpicPlayer) {
+			_userpicAnimation.stop();
+			_userpicTransition = nullptr;
+			_cachedUserpic = std::move(image);
+		} else if (_cachedUserpic != image) {
+			auto previous = Ui::UserpicTransition::Capture(
+				_userpicTransition.get(),
+				_cachedUserpic,
+				_userpicAnimation.value(1.));
+			_userpicAnimation.stop();
+			_userpicTransition = std::make_unique<Ui::UserpicTransition>(
+				std::move(previous));
+			_cachedUserpic = std::move(image);
+			_userpicTransition->start(_cachedUserpic);
+			_userpicAnimation.start(
+				[=] { update(userpicGeometry()); },
+				0.,
+				1.,
+				st::defaultUserpicButton.duration);
+			_userpicAnimation.setFinishedCallback([=] {
+				_userpicTransition = nullptr;
+			});
 		}
-		_cachedUserpic = std::move(image);
-		_cachedUserpic.setDevicePixelRatio(style::DevicePixelRatio());
 	}
 	if (_communityEffect) {
 		Ui::PaintCommunityUserpicEffect(
@@ -3143,7 +3154,19 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 	}
 	{
 		auto hq = PainterHighQualityEnabler(p);
-		p.drawImage(geometry, _cachedUserpic);
+		if (_userpicTransition && _userpicAnimation.animating()) {
+			const auto progress = _userpicAnimation.value(1.);
+			p.drawImage(geometry, _userpicTransition->frame(progress));
+			if (_userpicTransition->watercolor()) {
+				return;
+			}
+			const auto opacity = p.opacity();
+			p.setOpacity(opacity * progress);
+			p.drawImage(geometry, _cachedUserpic);
+			p.setOpacity(opacity);
+		} else {
+			p.drawImage(geometry, _cachedUserpic);
+		}
 	}
 }
 
@@ -3448,12 +3471,20 @@ void TopBar::fillTopBarMenu(
 
 void TopBar::updateVideoUserpic() {
 	const auto id = _peer->userpicPhotoId();
-	if (!id) {
-		_videoUserpicPlayer = nullptr;
-		return;
-	}
-	const auto photo = _peer->owner().photo(id);
-	if (!photo->date() || !photo->videoCanBePlayed()) {
+	const auto photo = id ? _peer->owner().photo(id).get() : nullptr;
+	if (!photo || !photo->date() || !photo->videoCanBePlayed()) {
+		if (_videoUserpicPlayer && _videoUserpicPlayer->ready()) {
+			auto frame = _videoUserpicPlayer->frame(
+				Size(st::infoProfileTopBarPhotoSize),
+				_peer,
+				true);
+			if (!frame.isNull()) {
+				_userpicAnimation.stop();
+				_userpicTransition = nullptr;
+				_cachedUserpic = std::move(frame);
+				_hasUserpicFrame = true;
+			}
+		}
 		_videoUserpicPlayer = nullptr;
 		return;
 	}
@@ -3703,14 +3734,17 @@ void TopBar::setupPinnedToTopGifts(
 		updateCollectibleStatus();
 		setupNewGifts(controller, gifts);
 	});
-	_peer->session().recentSharedGifts().request(_peer, requestDone, true);
+	_peer->session().recentSharedGifts().request(
+		_profilePeer,
+		requestDone,
+		true);
 }
 
 void TopBar::setupNewGifts(
 		not_null<Window::SessionController*> controller,
 		const std::vector<Data::SavedStarGift> &gifts) {
-	const auto emojiStatusId = _peer->emojiStatusId().collectible
-		? _peer->emojiStatusId().collectible->id
+	const auto emojiStatusId = _profilePeer->emojiStatusId().collectible
+		? _profilePeer->emojiStatusId().collectible->id
 		: CollectibleId(0);
 	auto filteredGifts = std::vector<Data::SavedStarGift>();
 	const auto subtract = emojiStatusId ? 1 : 0;
@@ -3784,7 +3818,9 @@ void TopBar::setupNewGifts(
 		}());
 		entry.button->show();
 
-		entry.button->setClickedCallback([=, giftData = gift, peer = _peer] {
+		entry.button->setClickedCallback([=,
+				giftData = gift,
+				peer = _profilePeer] {
 			::Settings::ShowSavedStarGiftBox(controller, peer, giftData);
 		});
 
@@ -4027,7 +4063,8 @@ void TopBar::setupStoryOutline(const QRect &geometry) {
 			rpl::empty_value) {
 		const auto geometry = QRectF(userpicGeometry());
 		const auto colorProfile
-			= _peer->session().api().peerColors().colorProfileFor(_peer);
+			= _peer->session().api().peerColors().colorProfileFor(
+				_profilePeer);
 		const auto hasProfileColor = colorProfile
 			&& colorProfile->story.size() > 1;
 		if (hasProfileColor) {

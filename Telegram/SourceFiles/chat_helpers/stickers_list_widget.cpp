@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/sticker_pack_undo.h"
 #include "chat_helpers/stickers_list_footer.h"
 #include "chat_helpers/stickers_lottie.h"
+#include "chat_helpers/tabbed_grid_navigation.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -818,7 +819,7 @@ void StickersListWidget::searchForSets(
 		_filteredStickers = session().data().stickers().getListByEmoji(
 			std::move(emoji),
 			0,
-			true);
+			Data::Stickers::EmojiSuggestions::All);
 	}
 	if (_searchNextQuery != cleaned) {
 		toggleSearchLoading(false);
@@ -881,6 +882,7 @@ void StickersListWidget::refreshSearchRows() {
 
 void StickersListWidget::refreshSearchRows(
 		const std::vector<uint64> *cloudSets) {
+	const auto keyboard = stickerKey();
 	clearSelection();
 
 	const auto wasSection = _section;
@@ -935,6 +937,7 @@ void StickersListWidget::refreshSearchRows(
 
 	resizeToWidth(width());
 	_recentShownCount = _filteredStickers.size();
+	restoreKeyboardSticker(keyboard);
 	updateSelected();
 }
 
@@ -2080,7 +2083,12 @@ void StickersListWidget::paintStickers(QPainter &p, QRect clip) {
 	paintMediaButtons(p, clip);
 
 	auto &sets = shownSets();
-	const auto selectedSticker = std::get_if<OverSticker>(&_selected);
+	if (_keyboardSelection) {
+		_overBg.paint(p, myrtlrect(keyboardRect()));
+	}
+	const auto selectedSticker = _keyboardSelection
+		? nullptr
+		: std::get_if<OverSticker>(&_selected);
 	const auto selectedButton = std::get_if<OverButton>(!v::is_null(_pressed)
 		? &_pressed
 		: &_selected);
@@ -2916,6 +2924,7 @@ QRect StickersListWidget::removeButtonRect(const SectionInfo &info) const {
 }
 
 void StickersListWidget::mousePressEvent(QMouseEvent *e) {
+	checkPointer(e);
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
@@ -3333,6 +3342,86 @@ Ui::MessageSendingAnimationFrom StickersListWidget::messageSentAnimationInfo(
 	};
 }
 
+StickersListWidget::KeyboardSticker StickersListWidget::stickerKey() const {
+	if (_keyboardSelection) {
+		if (const auto over = std::get_if<OverSticker>(&_selected)) {
+			const auto &set = shownSets()[over->section];
+			return { set.id, set.stickers[over->index].document };
+		}
+	}
+	return {};
+}
+
+void StickersListWidget::restoreKeyboardSticker(KeyboardSticker sticker) {
+	if (!sticker.document) {
+		return;
+	}
+	const auto cell = FindGridSticker(
+		shownSets(),
+		sticker.setId,
+		sticker.document,
+		_columnCount);
+	if (cell) {
+		const auto rect = stickerRect(cell->section, cell->index);
+		if (rect.bottom() >= getVisibleTop()
+			&& rect.top() < getVisibleBottom()) {
+			moveHighlight(rect);
+			setSelected(OverSticker{ cell->section, cell->index });
+		}
+	}
+}
+
+std::vector<GridRow> StickersListWidget::keyboardRows() const {
+	auto rows = std::vector<GridRow>();
+	enumerateSections([&](const SectionInfo &info) {
+		for (auto row = 0; row != info.rowsCount; ++row) {
+			const auto start = row * _columnCount;
+			if (start < info.count) {
+				rows.push_back({
+					.section = info.section,
+					.start = start,
+					.count = std::min(_columnCount, info.count - start),
+					.y = info.rowsTop + row * _singleSize.height(),
+				});
+			}
+		}
+		return true;
+	});
+	return rows;
+}
+
+void StickersListWidget::chooseSticker(OverSticker sticker) {
+	const auto &sets = shownSets();
+	if (sticker.section >= sets.size()
+		|| sticker.index >= sets[sticker.section].stickers.size()) {
+		return;
+	}
+	const auto &set = sets[sticker.section];
+	const auto document = set.stickers[sticker.index].document;
+	const auto fromStickerSet = (set.set != nullptr);
+	const auto from = messageSentAnimationInfo(
+		sticker.section,
+		sticker.index,
+		document);
+	const auto send = crl::guard(this, [=] {
+		_chosen.fire({
+			.document = document,
+			.options = { .fromStickerSet = fromStickerSet },
+			.messageSendingFrom = from,
+		});
+	});
+	if (_requireConfirmation
+		&& AyuSettings::getInstance().stickerConfirmation()) {
+		_show->showBox(Ui::MakeConfirmBox({
+			.text = tr::ayu_ConfirmationSticker(),
+			.confirmed = send,
+			.confirmText = tr::lng_send_button(),
+		}));
+	} else {
+		send();
+	}
+}
+
 void StickersListWidget::mouseReleaseEvent(QMouseEvent *e) {
 	_previewTimer.cancel();
 
@@ -3404,29 +3493,7 @@ void StickersListWidget::mouseReleaseEvent(QMouseEvent *e) {
 				&& (e->modifiers() & Qt::ControlModifier)) {
 				showStickerSetBox(document, set.id);
 			} else {
-				const auto &settings = AyuSettings::getInstance();
-				const auto from = messageSentAnimationInfo(
-					sticker->section,
-					sticker->index,
-					document);
-				const auto fromStickerSet = (set.set != nullptr);
-				const auto sendStickerCallback = crl::guard(this, [=] {
-					_chosen.fire({
-						.document = document,
-						.options = { .fromStickerSet = fromStickerSet },
-						.messageSendingFrom = from,
-					});
-				});
-
-				if (settings.stickerConfirmation() && _requireConfirmation) {
-					_show->showBox(Ui::MakeConfirmBox({
-						.text = tr::ayu_ConfirmationSticker(),
-						.confirmed = sendStickerCallback,
-						.confirmText = tr::lng_send_button(),
-					}));
-				} else {
-					sendStickerCallback();
-				}
+				chooseSticker(*sticker);
 			}
 		} else if (auto set = std::get_if<OverSet>(&pressed)) {
 			Assert(set->section >= 0 && set->section < sets.size());
@@ -3540,6 +3607,7 @@ void StickersListWidget::wheelEvent(QWheelEvent *e) {
 }
 
 void StickersListWidget::mouseMoveEvent(QMouseEvent *e) {
+	checkPointer(e);
 	_lastMousePosition = e->globalPos();
 	if (std::get_if<OverSearchShortcut>(&_pressed)
 		&& _searchShortcutsScrollMax > 0) {
@@ -3568,16 +3636,20 @@ void StickersListWidget::resizeEvent(QResizeEvent *e) {
 }
 
 void StickersListWidget::leaveEventHook(QEvent *e) {
-	clearSelection();
-	if (base::take(_refreshDelayed)) {
-		refreshRecent();
+	if (!_keyboardSelection) {
+		clearSelection();
+		if (base::take(_refreshDelayed)) {
+			refreshRecent();
+		}
 	}
 }
 
 void StickersListWidget::leaveToChildEvent(QEvent *e, QWidget *child) {
-	clearSelection();
-	if (base::take(_refreshDelayed)) {
-		refreshRecent();
+	if (!_keyboardSelection) {
+		clearSelection();
+		if (base::take(_refreshDelayed)) {
+			refreshRecent();
+		}
 	}
 }
 
@@ -3587,6 +3659,7 @@ void StickersListWidget::enterFromChildEvent(QEvent *e, QWidget *child) {
 }
 
 void StickersListWidget::clearSelection() {
+	clearHighlight();
 	setPressed(v::null);
 	setSelected(v::null);
 	repaintItems();
@@ -3638,6 +3711,7 @@ void StickersListWidget::clearHeavyData() {
 }
 
 void StickersListWidget::refreshStickers() {
+	const auto keyboard = stickerKey();
 	clearSelection();
 
 	if (_isEffects) {
@@ -3654,6 +3728,7 @@ void StickersListWidget::refreshStickers() {
 	}
 	refreshSettingsVisibility();
 
+	restoreKeyboardSticker(keyboard);
 	_lastMousePosition = QCursor::pos();
 	updateSelected();
 	repaintItems();
@@ -3966,6 +4041,7 @@ auto StickersListWidget::collectRecentStickers() -> std::vector<Sticker> {
 
 void StickersListWidget::refreshRecentStickers(bool performResize) {
 	_refreshDelayed = false;
+	const auto keyboard = stickerKey();
 	clearSelection();
 
 	auto recentPack = collectRecentStickers();
@@ -4006,6 +4082,7 @@ void StickersListWidget::refreshRecentStickers(bool performResize) {
 	if ((_section == Section::Stickers || _section == Section::Featured)
 			&& performResize) {
 		resizeToWidth(width());
+		restoreKeyboardSticker(keyboard);
 		updateSelected();
 	}
 }
@@ -4179,6 +4256,9 @@ std::vector<StickerIcon> StickersListWidget::fillIcons() {
 }
 
 void StickersListWidget::updateSelected() {
+	if (_keyboardSelection) {
+		return;
+	}
 	if (!v::is_null(_pressed) && !_previewShown) {
 		return;
 	}

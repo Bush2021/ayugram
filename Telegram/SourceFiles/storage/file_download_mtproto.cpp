@@ -10,10 +10,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
+#include "data/data_session.h"
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/cache/storage_cache_types.h"
+#include "storage/file_download_secret.h"
 
 mtpFileLoader::mtpFileLoader(
 	not_null<Main::Session*> session,
@@ -38,6 +41,12 @@ mtpFileLoader::mtpFileLoader(
 	autoLoading,
 	cacheTag)
 , DownloadMtprotoTask(&session->downloader(), location, origin) {
+	if (location.type() == StorageFileLocation::Type::Encrypted) {
+		_secretFile = std::make_shared<Storage::SecretFileDownload>(
+			this,
+			location.objectId(),
+			location.encryptedRemoteId());
+	}
 }
 
 mtpFileLoader::mtpFileLoader(
@@ -126,22 +135,46 @@ uint64 mtpFileLoader::objId() const {
 	return DownloadMtprotoTask::objectId();
 }
 
-bool mtpFileLoader::readyToRequest() const {
+Storage::MediaCache *mtpFileLoader::cacheDatabase(bool create) const {
+	const auto storage = std::get_if<StorageFileLocation>(
+		&location().data);
+	if (!storage || storage->type() != StorageFileLocation::Type::Encrypted) {
+		return FileLoader::cacheDatabase(create);
+	}
+	const auto remoteId = storage->encryptedRemoteId();
+	return (remoteId
+		&& remoteId == _session->secretChats().remoteFileId(objId()))
+		? _session->data().secretChatCacheForFile(objId(), create)
+		: nullptr;
+}
+
+bool mtpFileLoader::hasRequestCapacity() const {
 	return !_finished
 		&& !_lastComplete
+		&& (!_secretFile || _secretFile->hasCapacity())
 		&& (_fullSize != 0 || !haveSentRequests())
 		&& (!_fullSize || _nextRequestOffset < _loadSize);
 }
 
+bool mtpFileLoader::readyToRequest() const {
+	return hasRequestCapacity() && (!_secretFile || _secretFile->ready());
+}
+
 int64 mtpFileLoader::takeNextRequestOffset() {
-	Expects(readyToRequest());
+	Expects(hasRequestCapacity());
 
 	const auto result = _nextRequestOffset;
+	if (_secretFile) {
+		_secretFile->requested(result);
+	}
 	_nextRequestOffset += Storage::kDownloadPartSize;
 	return result;
 }
 
 bool mtpFileLoader::feedPart(int64 offset, const QByteArray &bytes) {
+	if (_secretFile) {
+		return _secretFile->receive(offset, bytes);
+	}
 	const auto buffer = bytes::make_span(bytes);
 	if (!writeResultPart(offset, buffer)) {
 		return false;
@@ -198,6 +231,9 @@ void mtpFileLoader::startLoadingWithPartial(const QByteArray &data) {
 
 void mtpFileLoader::cancelHook() {
 	cancelAllRequests();
+	if (_secretFile) {
+		removeFromQueue();
+	}
 }
 
 Storage::Cache::Key mtpFileLoader::cacheKey() const {
@@ -213,7 +249,10 @@ Storage::Cache::Key mtpFileLoader::cacheKey() const {
 }
 
 std::optional<MediaKey> mtpFileLoader::fileLocationKey() const {
-	if (_locationType != UnknownFileLocation) {
+	const auto storage = std::get_if<StorageFileLocation>(&location().data);
+	if (_locationType != UnknownFileLocation
+		&& (!storage
+			|| storage->type() != StorageFileLocation::Type::Encrypted)) {
 		return mediaKey(_locationType, dcId(), objId());
 	}
 	return std::nullopt;

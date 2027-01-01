@@ -385,6 +385,7 @@ ChatWidget::ChatWidget(
 		.mode = ComposeControls::Mode::Normal,
 		.sendMenuDetails = [=] { return sendMenuDetails(); },
 		.regularWindow = controller,
+		.section = this,
 		.stickerOrEmojiChosen = controller->stickerOrEmojiChosen(),
 		.customPlaceholder = _botKeyboardPlaceholder.value(),
 		.scheduledToggleValue = _topic
@@ -2601,6 +2602,9 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 		data.transcription,
 		std::move(action));
 
+	if (data.clearVoiceDraft) {
+		data.clearVoiceDraft();
+	}
 	_composeControls->cancelReplyMessage();
 	_composeControls->clearListenState(data.preview);
 	if (cancelSuggestPost()) {
@@ -4321,14 +4325,8 @@ Dialogs::RowDescriptor ChatWidget::activeChat() const {
 	return { _history, messageId };
 }
 
-bool ChatWidget::preventsLock(Fn<void()> &&continueCallback) const {
-	return _composeControls->preventsClose(std::move(continueCallback));
-}
-
-bool ChatWidget::preventsClose(Fn<void()> &&continueCallback) const {
-	if (preventsLock(base::duplicate(continueCallback))) {
-		return true;
-	} else if (!_newTopicDiscarded
+bool ChatWidget::confirmDiscard(Fn<void()> continueCallback) const {
+	if (!_newTopicDiscarded
 		&& _topic
 		&& _topic->creating()) {
 		const auto weak = base::make_weak(this);
@@ -6901,7 +6899,9 @@ void ChatWidget::searchRequested() {
 		controller()->searchInChat(_sublist);
 	} else if (mode() == Mode::History) {
 		controller()->searchInChat(_history);
-	} else if (!preventsClose(crl::guard(this, [=] { searchInTopic(); }))) {
+	} else if (!preventsClose(
+			crl::guard(this, [=] { searchInTopic(); }),
+			Window::SectionCloseReason::KeepSection)) {
 		searchInTopic();
 	}
 }
@@ -7011,7 +7011,7 @@ bool ChatWidget::searchInChatEmbedded(
 				doSetInnerFocus();
 			}, _composeSearch->lifetime());
 		});
-		if (!preventsClose(search)) {
+		if (!preventsClose(search, Window::SectionCloseReason::KeepSection)) {
 			search();
 		}
 		return true;

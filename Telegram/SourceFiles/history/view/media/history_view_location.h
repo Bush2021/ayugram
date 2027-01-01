@@ -23,18 +23,20 @@ class DynamicImage;
 
 namespace HistoryView {
 
+class LocationPlaceholder;
+
 class Location : public Media {
 public:
 	Location(
 		not_null<Element*> parent,
-		not_null<Data::CloudImage*> data,
+		std::shared_ptr<Data::CloudImage> data,
 		Data::LocationPoint point,
 		Element *replacing = nullptr,
 		TimeId livePeriod = 0,
 		QSize sizeOverride = QSize());
 	Location(
 		not_null<Element*> parent,
-		not_null<Data::CloudImage*> data,
+		std::shared_ptr<Data::CloudImage> data,
 		Data::LocationPoint point,
 		const QString &title,
 		const QString &description);
@@ -42,6 +44,9 @@ public:
 
 	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
+	void clickHandlerPressedChanged(
+		const ClickHandlerPtr &handler,
+		bool pressed) override;
 
 	[[nodiscard]] TextSelection adjustSelection(
 		TextSelection selection,
@@ -62,6 +67,7 @@ public:
 
 	TextForMimeData selectedText(TextSelection selection) const override;
 
+	bool hideMessageText() const override;
 	bool needsBubble() const override;
 	bool customInfoLayout() const override {
 		return _live || (_title.isEmpty() && _description.isEmpty());
@@ -118,7 +124,7 @@ private:
 	void updateLiveStatus();
 	void checkLiveFinish();
 
-	const not_null<Data::CloudImage*> _data;
+	const std::shared_ptr<Data::CloudImage> _data;
 	mutable std::unique_ptr<Live> _live;
 	mutable std::shared_ptr<QImage> _media;
 	mutable std::shared_ptr<Ui::DynamicImage> _userpic;
@@ -131,6 +137,9 @@ private:
 	int _thumbnailHeight = 0;
 	mutable QImage _imageCache;
 	mutable Ui::BubbleRounding _imageCacheRounding;
+	std::unique_ptr<LocationPlaceholder> _placeholder;
+	mutable QPoint _lastPoint;
+	rpl::lifetime _previewLifetime;
 
 };
 

@@ -41,7 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/round_checkbox.h"
 #include "ui/effects/toggle_arrow.h"
 #include "ui/layers/generic_box.h"
@@ -1610,18 +1610,20 @@ void DeleteChatBox(
 	const auto userpicPeer = peer->userpicPaintingPeer();
 	const auto maybeUser = peer->asUser();
 	const auto isBot = maybeUser && maybeUser->isBot();
+	const auto secret = peer->isSecretChat();
+	const auto oneOnOne = peer->asOneOnOne();
 
 	Ui::AddSkip(container);
 	Ui::AddSkip(container);
 
 	SafeSubmitOnEnter(box);
 
-	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+	const auto userpic = Ui::CreateChild<Ui::Userpic>(
 		container,
 		userpicPeer,
 		st::mainMenuUserpic,
-		peer->userpicShape());
-	userpic->showSavedMessagesOnSelf(true);
+		peer->userpicShape(),
+		Ui::Userpic::Mode::SavedMessages);
 	Ui::IconWithTitle(
 		container,
 		userpic,
@@ -1629,7 +1631,7 @@ void DeleteChatBox(
 			container,
 			peer->isSelf()
 				? tr::lng_saved_messages(tr::bold)
-				: maybeUser
+				: (maybeUser || secret)
 				? tr::lng_profile_delete_conversation(tr::bold)
 				: rpl::single(
 					tr::bold(userpicPeer->name())
@@ -1644,6 +1646,8 @@ void DeleteChatBox(
 			container,
 			peer->isSelf()
 				? tr::lng_sure_delete_saved_messages()
+				: secret
+				? tr::lng_secret_chat_delete_sure()
 				: maybeUser
 				? tr::lng_sure_delete_history(
 					lt_contact,
@@ -1662,11 +1666,13 @@ void DeleteChatBox(
 		return box->addRow(
 			object_ptr<Ui::Checkbox>(
 				container,
-				maybeUser
+				oneOnOne
 					? tr::lng_delete_for_other_check(
 						tr::now,
 						lt_user,
-						TextWithEntities{ maybeUser->firstName },
+						TextWithEntities{
+							oneOnOne->firstName
+						},
 						tr::rich)
 					: tr::lng_delete_for_everyone_check(
 						tr::now,
@@ -1714,7 +1720,7 @@ void DeleteChatBox(
 
 	Ui::AddSkip(container);
 
-	auto buttonText = maybeUser
+	auto buttonText = (maybeUser || secret)
 		? tr::lng_box_delete()
 		: !maybeCheckbox
 		? tr::lng_box_leave()
@@ -1771,7 +1777,7 @@ void DeleteSublistBox(
 
 	SafeSubmitOnEnter(box);
 
-	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+	const auto userpic = Ui::CreateChild<Ui::Userpic>(
 		container,
 		peer,
 		st::mainMenuUserpic);

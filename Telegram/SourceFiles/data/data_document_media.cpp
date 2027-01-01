@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "media/clip/media_clip_reader.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "storage/file_download.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/image/image_prepare.h"
@@ -28,6 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>
+
+extern "C" {
+#include <openssl/crypto.h>
+} // extern "C"
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -109,14 +114,18 @@ enum class FileType {
 
 [[nodiscard]] std::optional<QImage> ReadStickerImage(
 		const QByteArray &bytes,
-		const Core::FileLocation &location) {
+		const Core::FileLocation &location,
+		bool secret) {
+	const auto limit = secret
+		? QSize(kStickerSideSize, kStickerSideSize)
+		: QSize();
 	if (!bytes.isEmpty()) {
-		return Images::Read({ .content = bytes }).image;
+		return Images::Read({ .content = bytes, .maxSize = limit }).image;
 	} else if (!location.accessEnable()) {
 		return std::nullopt;
 	}
 	const auto guard = gsl::finally([&] { location.accessDisable(); });
-	return Images::Read({ .path = location.name() }).image;
+	return Images::Read({ .path = location.name(), .maxSize = limit }).image;
 }
 
 } // namespace
@@ -178,7 +187,11 @@ DocumentMedia::DocumentMedia(not_null<DocumentData*> owner)
 // NB! Right now DocumentMedia can outlive Main::Session!
 // In DocumentData::collectLocalData a shared_ptr is sent on_main.
 // In case this is a problem the ~Gif code should be rewritten.
-DocumentMedia::~DocumentMedia() = default;
+DocumentMedia::~DocumentMedia() {
+	if (_secretFile) {
+		wipeBytes();
+	}
+}
 
 not_null<DocumentData*> DocumentMedia::owner() const {
 	return _owner;
@@ -189,6 +202,9 @@ void DocumentMedia::goodThumbnailWanted() {
 }
 
 Image *DocumentMedia::goodThumbnail() const {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	Expects((_flags & Flag::GoodThumbnailWanted) != 0);
 
 	if (!_goodThumbnail) {
@@ -198,7 +214,9 @@ Image *DocumentMedia::goodThumbnail() const {
 }
 
 void DocumentMedia::setGoodThumbnail(QImage thumbnail) {
-	if (!(_flags & Flag::GoodThumbnailWanted) || thumbnail.isNull()) {
+	if (!(_flags & Flag::GoodThumbnailWanted)
+		|| thumbnail.isNull()
+		|| !SecretChats::ThumbnailAllowed(_owner)) {
 		return;
 	}
 	_goodThumbnail = std::make_unique<Image>(std::move(thumbnail));
@@ -206,6 +224,9 @@ void DocumentMedia::setGoodThumbnail(QImage thumbnail) {
 }
 
 Image *DocumentMedia::thumbnailInline() const {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	if (!_inlineThumbnail && !_owner->inlineThumbnailIsPath()) {
 		const auto bytes = _owner->inlineThumbnailBytes();
 		if (!bytes.isEmpty()) {
@@ -221,6 +242,10 @@ Image *DocumentMedia::thumbnailInline() const {
 }
 
 const QPainterPath &DocumentMedia::thumbnailPath() const {
+	if (!_owner->mediaAccessible()) {
+		static const auto kEmpty = QPainterPath();
+		return kEmpty;
+	}
 	if (_pathThumbnail.isEmpty() && _owner->inlineThumbnailIsPath()) {
 		const auto bytes = _owner->inlineThumbnailBytes();
 		if (!bytes.isEmpty()) {
@@ -234,7 +259,7 @@ const QPainterPath &DocumentMedia::thumbnailPath() const {
 }
 
 Image *DocumentMedia::thumbnail() const {
-	return _thumbnail.get();
+	return _owner->mediaAccessible() ? _thumbnail.get() : nullptr;
 }
 
 void DocumentMedia::thumbnailWanted(Data::FileOrigin origin) {
@@ -257,7 +282,9 @@ void DocumentMedia::setThumbnail(QImage thumbnail) {
 }
 
 QByteArray DocumentMedia::videoThumbnailContent() const {
-	return _videoThumbnailBytes;
+	return _owner->mediaAccessible()
+		? _videoThumbnailBytes
+		: QByteArray();
 }
 
 QSize DocumentMedia::videoThumbnailSize() const {
@@ -301,13 +328,14 @@ void DocumentMedia::checkStickerLarge() {
 	_stickerLoading = true;
 	const auto weak = std::weak_ptr<DocumentMedia>(active);
 	const auto guard = base::make_weak(&_owner->session());
+	const auto secret = _owner->isSecretFile();
 	crl::async([=, bytes = _bytes] {
 		if (weak.expired()) {
 			return;
 		}
 		auto image = (bytes.isEmpty() && !location.check())
 			? std::optional<QImage>()
-			: ReadStickerImage(bytes, location);
+			: ReadStickerImage(bytes, location, secret);
 		crl::on_main(guard, [=, image = std::move(image)]() mutable {
 			const auto strong = weak.lock();
 			if (!strong) {
@@ -334,7 +362,7 @@ Image *DocumentMedia::getStickerLargeNow() {
 	auto location = _bytes.isEmpty()
 		? _owner->location(true)
 		: Core::FileLocation();
-	auto image = ReadStickerImage(_bytes, location);
+	auto image = ReadStickerImage(_bytes, location, _owner->isSecretFile());
 	if (image) {
 		_sticker = std::make_unique<Image>(std::move(*image));
 	} else if (!loaded()) {
@@ -346,7 +374,8 @@ Image *DocumentMedia::getStickerLargeNow() {
 void DocumentMedia::automaticLoad(
 		Data::FileOrigin origin,
 		const HistoryItem *item) {
-	if (_owner->status != FileReady
+	if (!_owner->mediaAccessible()
+		|| _owner->status != FileReady
 		|| loaded()
 		|| _owner->uploading()
 		|| _owner->cancelled()) {
@@ -355,7 +384,7 @@ void DocumentMedia::automaticLoad(
 		return;
 	}
 	const auto toCache = _owner->saveToCache();
-	if (!toCache && _owner->forbidsFileSave()) {
+	if (!toCache && (_owner->forbidsFileSave() || _owner->isSecretFile())) {
 		return;
 	} else if (!toCache && !Core::App().canSaveFileWithoutAskingForPath()) {
 		// We need a filename, but we're supposed to ask user for it.
@@ -408,21 +437,36 @@ void DocumentMedia::collectLocalData(not_null<DocumentMedia*> local) {
 	}
 	_bytes = local->_bytes;
 	_videoThumbnailBytes = local->_videoThumbnailBytes;
+	_secretFile = _owner->isSecretFile();
 	_flags = local->_flags;
 }
 
 void DocumentMedia::setBytes(const QByteArray &bytes) {
+	if (!_owner->mediaAccessible()) {
+		wipeBytes();
+		return;
+	}
 	if (!bytes.isEmpty()) {
 		_bytes = bytes;
+		_secretFile = _owner->isSecretFile();
 	}
 }
 
+void DocumentMedia::wipeBytes() {
+	_goodThumbnail.reset();
+	if (!_bytes.isEmpty() && _bytes.isDetached()) {
+		OPENSSL_cleanse(_bytes.data(), _bytes.size());
+	}
+	_bytes = {};
+}
+
 QByteArray DocumentMedia::bytes() const {
-	return _bytes;
+	return _owner->mediaAccessible() ? _bytes : QByteArray();
 }
 
 bool DocumentMedia::loaded(bool check) const {
-	return !_bytes.isEmpty() || !_owner->filepath(check).isEmpty();
+	return _owner->mediaAccessible()
+		&& (!_bytes.isEmpty() || !_owner->filepath(check).isEmpty());
 }
 
 float64 DocumentMedia::progress() const {
@@ -464,11 +508,17 @@ void DocumentMedia::checkStickerSmall() {
 }
 
 Image *DocumentMedia::getStickerLarge() {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	checkStickerLarge();
 	return _sticker.get();
 }
 
 Image *DocumentMedia::getStickerSmall() {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	return stickerSmallFromThumbnail() ? thumbnail() : _sticker.get();
 }
 
@@ -512,8 +562,9 @@ void DocumentMedia::GenerateGoodThumbnail(
 		document->setGoodThumbnailChecked(false);
 		return;
 	}
-	const auto guard = base::make_weak(&document->session());
-	crl::async([=, location = std::move(location)] {
+	const auto guard = base::make_weak(document);
+	crl::async(
+		[=, location = std::move(location)] {
 		const auto filepath = (location && location->accessEnable())
 			? location->name()
 			: QString();
@@ -534,20 +585,30 @@ void DocumentMedia::GenerateGoodThumbnail(
 			location->accessDisable();
 		}
 		const auto cache = bytes.isEmpty() ? QByteArray("(failed)") : bytes;
-		crl::on_main(guard, [=] {
+		crl::on_main(
+			guard,
+			[=] {
+			if (!SecretChats::ThumbnailAllowed(document)) {
+				document->setGoodThumbnailChecked(false);
+				return;
+			}
 			document->setGoodThumbnailChecked(true);
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(result);
 			}
-			if (document->forbidsFileSave()
-				&& !AyuSettings::getInstance().saveDeletedMessages()) {
+			if (document->isSecretFile()
+				|| (document->forbidsFileSave()
+					&& !AyuSettings::getInstance().saveDeletedMessages())) {
 				return;
 			}
-			document->owner().cache().put(
-				document->goodThumbnailCacheKey(),
-				Storage::Cache::Database::TaggedValue{
-					base::duplicate(cache),
-					kImageCacheTag });
+			if (const auto database = document->owner().cacheFor(
+				document)) {
+				database->put(
+					document->goodThumbnailCacheKey(),
+					Storage::Cache::Database::TaggedValue{
+						base::duplicate(cache),
+						kImageCacheTag });
+			}
 		});
 	});
 }
@@ -560,25 +621,36 @@ void DocumentMedia::CheckGoodThumbnail(not_null<DocumentData*> document) {
 
 void DocumentMedia::ReadOrGenerateThumbnail(
 		not_null<DocumentData*> document) {
-	if (document->goodThumbnailGenerating()
+	if (!SecretChats::ThumbnailAllowed(document)
+		|| document->goodThumbnailGenerating()
 		|| document->goodThumbnailNoData()
 		|| !MayHaveGoodThumbnail(document)) {
 		return;
 	}
 	document->setGoodThumbnailGenerating();
 
-	const auto guard = base::make_weak(&document->session());
+	const auto guard = base::make_weak(document);
 	const auto active = document->activeMediaView();
 	const auto got = [=](QByteArray value) {
 		if (value.isEmpty()) {
 			crl::on_main(guard, [=] {
-				const auto bytes = active ? active->bytes() : QByteArray();
-				GenerateGoodThumbnail(document, bytes);
+				if (SecretChats::ThumbnailAllowed(document)) {
+					const auto bytes = active
+						? active->bytes()
+						: QByteArray();
+					GenerateGoodThumbnail(document, bytes);
+				} else {
+					document->setGoodThumbnailChecked(false);
+				}
 			});
 		} else if (active) {
 			crl::async([=] {
 				auto image = Images::Read({ .content = value }).image;
 				crl::on_main(guard, [=, image = std::move(image)]() mutable {
+					if (!SecretChats::ThumbnailAllowed(document)) {
+						document->setGoodThumbnailChecked(false);
+						return;
+					}
 					document->setGoodThumbnailChecked(true);
 					if (const auto active = document->activeMediaView()) {
 						active->setGoodThumbnail(std::move(image));
@@ -587,11 +659,16 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 			});
 		} else {
 			crl::on_main(guard, [=] {
-				document->setGoodThumbnailChecked(true);
+				document->setGoodThumbnailChecked(
+					SecretChats::ThumbnailAllowed(document));
 			});
 		}
 	};
-	document->owner().cache().get(document->goodThumbnailCacheKey(), got);
+	if (const auto database = document->owner().cacheFor(document, false)) {
+		database->get(document->goodThumbnailCacheKey(), got);
+	} else {
+		got(QByteArray());
+	}
 }
 
 auto DocumentIconFrameGenerator(not_null<DocumentMedia*> media)

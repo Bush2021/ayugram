@@ -96,6 +96,7 @@ struct HistoryItemCommonFields {
 	BusinessShortcutId shortcutId = 0;
 	int starsPaid = 0;
 	UserId viaBotId = 0;
+	QString viaBotName;
 	QString postAuthor;
 	uint64 groupedId = 0;
 	EffectId effectId = 0;
@@ -257,6 +258,7 @@ public:
 	void invalidateChatListEntry();
 
 	void destroy();
+	void wipeText();
 	[[nodiscard]] bool out() const {
 		return _flags & MessageFlag::Outgoing;
 	}
@@ -386,6 +388,8 @@ public:
 	[[nodiscard]] bool isRegular() const;
 	[[nodiscard]] bool isUploading() const;
 	void sendFailed();
+
+	void markSent();
 	[[nodiscard]] int viewsCount() const;
 	[[nodiscard]] int repliesCount() const;
 	[[nodiscard]] bool repliesAreComments() const;
@@ -475,13 +479,13 @@ public:
 		MsgId replyTo,
 		MsgId replyToTop,
 		bool isForumPost);
+	void applyReplyTo(MsgId replyTo);
 	void setPostAuthor(const QString &author);
 	void setDeleted();
 	[[nodiscard]] bool isDeleted() const;
 	[[nodiscard]] bool isBurnt() const;
 	[[nodiscard]] bool wasDeletedAnimated() const;
 	void markDeletedAnimated();
-	void applyTTL(TimeId destroyAt);
 	void setAyuHint(const QString &hint);
 	void setRealId(MsgId newId);
 	void markEphemeralSent();
@@ -501,6 +505,7 @@ public:
 	[[nodiscard]] bool canStopPoll() const;
 	[[nodiscard]] bool forbidsForward() const;
 	[[nodiscard]] bool forbidsSaving() const;
+	[[nodiscard]] bool isSecretCoveredMedia() const;
 	[[nodiscard]] bool allowsSendNow() const;
 	[[nodiscard]] bool allowsReschedule() const;
 	[[nodiscard]] bool allowsForward() const;
@@ -693,6 +698,7 @@ public:
 	[[nodiscard]] TimeId ttlDestroyAt() const {
 		return _ttlDestroyAt;
 	}
+	void applyTTL(TimeId destroyAt);
 
 	void removeTranslationBit();
 

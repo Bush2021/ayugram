@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_group_call_bar.h" // UserpicInRow.
+#include "history/view/history_view_log_entry_original.h"
 #include "history/view/history_view_name_line.h"
 #include "history/view/history_view_plain_lines.h"
 #include "history/view/history_view_reply.h"
@@ -40,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_prepare_links.h"
 #include "iv/iv_instance.h"
 #include "iv/iv_rich_page.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "ui/chat/chat_style_radius.h"
 #include "ui/chat/torn_edge.h"
 #include "ui/effects/reaction_fly_animation.h"
@@ -560,19 +562,6 @@ struct Message::LinkRipple {
 	QPoint maskOffset;
 	int cachedWidth = 0;
 };
-
-LogEntryOriginal::LogEntryOriginal() = default;
-
-LogEntryOriginal::LogEntryOriginal(LogEntryOriginal &&other)
-: page(std::move(other.page)) {
-}
-
-LogEntryOriginal &LogEntryOriginal::operator=(LogEntryOriginal &&other) {
-	page = std::move(other.page);
-	return *this;
-}
-
-LogEntryOriginal::~LogEntryOriginal() = default;
 
 Message::Message(
 	not_null<ElementDelegate*> delegate,
@@ -1838,6 +1827,9 @@ int Message::marginBottom() const {
 }
 
 void Message::draw(QPainter &p, PaintContext context) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return;
+	}
 	auto g = countGeometry();
 	if (g.width() < 1) {
 		return;
@@ -4181,7 +4173,7 @@ bool Message::hasFromPhoto() const {
 		if (item->isGuestChatBotMessage()) {
 			return true;
 		}
-		return !item->out() && !item->history()->peer->isUser();
+		return !item->out() && !item->history()->peer->asOneOnOne();
 	} break;
 	case Context::ContactPreview:
 	case Context::ShortcutMessages:
@@ -4193,6 +4185,9 @@ bool Message::hasFromPhoto() const {
 TextState Message::textState(
 		QPoint point,
 		StateRequest request) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return TextState(data());
+	}
 	_fromLinkRipplePointSet = 0;
 	if (const auto lines = Get<PlainLines>()) {
 		lines->forwardHit = false;
@@ -5223,6 +5218,9 @@ MessageSelection Message::selectionFromStates(
 }
 
 TextForMimeData Message::selectedText(TextSelection selection) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return {};
+	}
 	const auto media = this->media();
 	auto logEntryOriginalResult = TextForMimeData();
 	auto factcheckResult = TextForMimeData();
@@ -5279,6 +5277,9 @@ TextForMimeData Message::selectedText(TextSelection selection) const {
 
 TextForMimeData Message::selectedText(
 		const MessageSelection &selection) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return {};
+	}
 	if (const auto flat = selection.flatSelection(); !flat.empty()) {
 		return selectedText(flat);
 	} else if (selection.isRichPage()) {
@@ -5292,6 +5293,9 @@ TextForMimeData Message::selectedText(
 }
 
 SelectedQuote Message::selectedQuote(TextSelection selection) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return {};
+	}
 	const auto textItem = this->textItem();
 	const auto item = textItem ? textItem : data().get();
 	const auto &translated = item->translatedText();
@@ -5947,9 +5951,7 @@ void Message::updateViewButtonExistence() {
 void Message::initLogEntryOriginal() {
 	if (const auto log = data()->Get<HistoryMessageLogEntryOriginal>()) {
 		AddComponents(LogEntryOriginal::Bit());
-		const auto entry = Get<LogEntryOriginal>();
-		using Flags = MediaWebPageFlags;
-		entry->page = std::make_unique<WebPage>(this, log->page, Flags());
+		Get<LogEntryOriginal>()->init(this, *log);
 	}
 }
 
@@ -6036,7 +6038,8 @@ bool Message::hasFromName() const {
 				}
 			}
 			return false;
-		} else if (!peer->isUser() || item->isGuestChatBotMessage()) {
+		} else if (!peer->asOneOnOne()
+			|| item->isGuestChatBotMessage()) {
 			if (const auto media = this->media()) {
 				return !media->hideFromName();
 			}
@@ -7582,6 +7585,9 @@ bool Message::hasVisibleText() const {
 	if (hasRichPage()) {
 		return !media || !media->hideMessageText();
 	} else if (textItem->emptyText() && !unavailableReasonShown()) {
+		if (const auto log = Get<LogEntryOriginal>(); log && log->combined) {
+			return !media || !media->hideMessageText();
+		}
 		if (const auto media = textItem->media()) {
 			return media->storyExpired() || media->storyUnsupported();
 		}
@@ -7610,14 +7616,16 @@ QSize Message::performCountCurrentSize(int newWidth) {
 void Message::refreshInfoSkipBlock(HistoryItem *textItem) {
 	const auto media = this->media();
 	const auto hasTextSkipBlock = [&] {
+		const auto log = Get<LogEntryOriginal>();
 		if (!textItem
-			|| (textItem->_text.empty() && !unavailableReasonShown())) {
+			|| (textItem->_text.empty()
+				&& !unavailableReasonShown()
+				&& !(log && log->combined))) {
 			if (const auto media = data()->media()) {
 				return media->storyExpired() || media->storyUnsupported();
 			}
 			return false;
-		} else if (factcheckBlock()
-			|| data()->Has<HistoryMessageLogEntryOriginal>()) {
+		} else if (factcheckBlock() || (log && log->page)) {
 			return false;
 		} else if (media && media->isDisplayed() && !_invertMedia) {
 			return false;
