@@ -69,7 +69,7 @@ For a widget that only a signed-in window shows, write a small test like `Telegr
 
 A `-testagent` run can make up a session on this machine and feed it messages, so chats, topics and saved deleted messages can be shown and checked without an account.
 
-1. Write the case in `Telegram/SourceFiles/test/test_scenario.cpp`. Create the session with `Core::App().domain().active().createSession(...)` from an `MTP_user` with the `f_self` flag. Add peers with `processUser` and `processChat`, messages with `addNewMessage`, and take pictures with the helpers in `test_capture.h`. To answer a request as the server would, use `DeliverControlledRpcSuccess` from `test_rpc_fixture.h`.
+1. Write the case in `Telegram/SourceFiles/test/test_scenario.cpp`. Create the session with `Core::App().domain().active().createSession(...)` from an `MTP_user` with the `f_self` flag. Add peers with `processUser` and `processChat`, messages with `addNewMessage`, and take pictures with the helpers in `test_capture.h`. For secret chats, create the folder `tdata/D877F783D5D3EF8C` in the work directory before `createSession`, or their database can't be opened and nothing is stored. To answer a request as the server would, use `DeliverControlledRpcSuccess` from `test_rpc_fixture.h`.
 2. Build, then run it without a network, so that nothing reaches Telegram. The work directory needs an empty file named `testing`, or the scenario refuses to start:
 
    ```
