@@ -1735,7 +1735,7 @@ void ListWidget::restoreScrollState() {
 		return;
 	}
 	auto overridden = false;
-	if (_overrideInitialScroll) {
+	if (_overrideInitialScroll && !_refreshingViewer) {
 		// an animated jump starts from the old viewport, not its stale offset
 		applyScrollTopState();
 		overridden = base::take(_overrideInitialScroll)();
