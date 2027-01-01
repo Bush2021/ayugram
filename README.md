@@ -215,6 +215,8 @@ hadn't accepted yet is closed, so start it again.
 - The search above the chat list also finds messages in secret chats, up to the 50
   newest in each. They are searched on your device. Telegram gets the words you search
   for, as in any search there.
+- Hold a secret chat in the list, or click it with Alt, to preview it without marking it
+  as read. A chat that is already open has no preview.
 - Links open without Telegram's login token and follow Link Opening Rules.
 - Deleted messages are never saved.
 

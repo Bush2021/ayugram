@@ -21,15 +21,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
+// AyuGram includes
+#include "main/main_session.h"
+
+
 namespace Window {
 namespace {
 
 constexpr auto kChatPreviewDelay = crl::time(1000);
 
+// A secret chat keeps one window of messages, so a preview would scroll it.
+[[nodiscard]] bool OpenedSecretChat(not_null<PeerData*> peer) {
+	return peer->isSecretChat()
+		&& ranges::any_of(peer->session().windows(), [&](const auto &window) {
+			return window->activeChatCurrent().peer() == peer;
+		});
+}
+
 [[nodiscard]] bool SkipChatPreviewFor(Dialogs::Key key) {
 	const auto peer = key.peer();
 	const auto channel = peer ? peer->asChannel() : nullptr;
-	return (peer && peer->isSecretChat())
+	return (peer && OpenedSecretChat(peer))
 		|| (channel && channel->isCommunity());
 }
 

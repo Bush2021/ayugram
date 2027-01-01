@@ -48,6 +48,12 @@ class ComposeSearch;
 class EmptyPainter;
 class SendActionPainter;
 
+[[nodiscard]] rpl::producer<Data::MessagesSlice> SecretMessagesViewer(
+	not_null<History*> history,
+	Data::MessagePosition aroundId,
+	int limitBefore,
+	int limitAfter);
+
 class SecretWidget final
 	: public Window::SectionWidget
 	, private WindowListDelegate

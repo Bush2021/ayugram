@@ -1120,12 +1120,13 @@ void SecretWidget::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
 	_composeControls->tryProcessKeyInput(e);
 }
 
-rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
+rpl::producer<Data::MessagesSlice> SecretMessagesViewer(
+		not_null<History*> history,
 		Data::MessagePosition aroundId,
 		int limitBefore,
 		int limitAfter) {
-	const auto history = _history;
-	const auto secret = _peer->asSecretChat();
+	const auto session = &history->session();
+	const auto secret = history->peer->asSecretChat();
 	return rpl::make_producer<Data::MessagesSlice>([=](const auto &consumer) {
 		auto lifetime = rpl::lifetime();
 		const auto request = lifetime.make_state<SecretChats::ViewRequest>();
@@ -1141,7 +1142,7 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 					&& !Core::App().passcodeLocked();
 			};
 			request->submit(
-				&secret->session(),
+				session,
 				[=]() -> SecretChats::Task<> {
 				if (!valid()) {
 					co_return;
@@ -1162,12 +1163,12 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 			publish);
 		const auto refresh = [=](not_null<const HistoryItem*> item) {
 			if (item->history() == history
-				&& !session().secretChats().replacingHistoryWindow(secret)) {
+				&& !session->secretChats().replacingHistoryWindow(secret)) {
 				queued->call();
 			}
 		};
-		session().data().newItemAdded() | rpl::on_next(refresh, lifetime);
-		session().data().itemRemoved() | rpl::on_next(refresh, lifetime);
+		session->data().newItemAdded() | rpl::on_next(refresh, lifetime);
+		session->data().itemRemoved() | rpl::on_next(refresh, lifetime);
 		Core::App().passcodeLockChanges() | rpl::on_next([=](bool locked) {
 			if (locked) {
 				++*generation;
@@ -1178,6 +1179,17 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 		publish();
 		return lifetime;
 	});
+}
+
+rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
+		Data::MessagePosition aroundId,
+		int limitBefore,
+		int limitAfter) {
+	return SecretMessagesViewer(
+		_history,
+		aroundId,
+		limitBefore,
+		limitAfter);
 }
 
 bool SecretWidget::listAllowsMultiSelect() {

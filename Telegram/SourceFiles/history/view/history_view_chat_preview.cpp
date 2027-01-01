@@ -65,6 +65,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/platform/win/ui_windows_direct_manipulation.h"
 #endif // Q_OS_WIN
 
+// AyuGram includes
+#include "history/view/history_view_secret_section.h"
+
+
 namespace HistoryView {
 namespace {
 
@@ -238,15 +242,16 @@ struct StatusFields {
 	peer->updateFull();
 
 	using UpdateFlag = Data::PeerUpdate::Flag;
+	const auto secretUser = peer->secretChatUser();
 	return peer->session().changes().peerFlagsValue(
-		peer,
+		secretUser ? not_null<PeerData*>(secretUser) : peer,
 		UpdateFlag::OnlineStatus | UpdateFlag::Members
 	) | rpl::map([=](const Data::PeerUpdate &update)
 	-> StatusFields {
 		const auto wrap = [](QString text) {
 			return StatusFields{ .text = text };
 		};
-		if (const auto user = peer->asUser()) {
+		if (const auto user = peer->asOneOnOne()) {
 			const auto now = base::unixtime::now();
 			return {
 				.text = Data::OnlineText(user, now),
@@ -781,6 +786,8 @@ rpl::producer<Data::MessagesSlice> Item::listSource(
 		? _replies->source(aroundId, limitBefore, limitAfter)
 		: _sublist
 		? _sublist->source(aroundId, limitBefore, limitAfter)
+		: _peer->isSecretChat()
+		? SecretMessagesViewer(_history, aroundId, limitBefore, limitAfter)
 		: Data::HistoryMessagesViewer(
 			_thread->asHistory(),
 			aroundId,
@@ -861,7 +868,7 @@ MessagesBarData Item::listMessagesBar(
 		|| (_sublist && (sublistTill < 2));
 	for (auto i = 0, count = int(elements.size()); i != count; ++i) {
 		const auto item = elements[i]->data();
-		if (!item->isRegular()
+		if ((!item->isRegular() && !_peer->isSecretChat())
 			|| (_replies && !item->replyToId())
 			|| (_sublist && !item->sublistPeerId())) {
 			continue;
@@ -916,7 +923,8 @@ bool Item::listElementShownUnread(not_null<const Element*> view) {
 }
 
 bool Item::listIsGoodForAroundPosition(not_null<const Element*> view) {
-	return view->data()->isRegular();
+	return view->data()->isRegular()
+		|| (_peer->isSecretChat() && !view->data()->isService());
 }
 
 void Item::listSendBotCommand(
