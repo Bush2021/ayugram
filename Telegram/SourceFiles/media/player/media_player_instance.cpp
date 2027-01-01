@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
 #include "media/view/media_view_playback_progress.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
 #include "window/window_controller.h"
 
@@ -902,7 +903,12 @@ not_null<Instance*> instance() {
 	return SingleInstance;
 }
 
+Instance *maybeInstance() {
+	return SingleInstance;
+}
+
 void Instance::play(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (!data->streamed || IsStopped(getState(type).state)) {
 			play(data->current);
@@ -920,9 +926,26 @@ void Instance::play(AudioMsgId::Type type) {
 void Instance::play(
 		const AudioMsgId &audioId,
 		std::optional<PlaylistContext> context) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	const auto document = audioId.audio();
 	if (!document) {
 		return;
+	}
+	if (const auto item = document->owner().message(audioId.contextId())
+		; item && item->history()->peer->isSecretChat()) {
+		const auto guard = base::make_weak(&_secretPlayGuard);
+		const auto requested = [=] {
+			return guard && maybeInstance() == this;
+		};
+		const auto resume = [=] {
+			const auto media = item->media();
+			if (media && media->document() == document) {
+				play(audioId, context);
+			}
+		};
+		if (!SecretChats::OpenTimedMedia(item, resume, requested)) {
+			return;
+		}
 	}
 	_pendingContext = context;
 	_pendingContextFor = audioId;
@@ -1008,6 +1031,7 @@ Streaming::PlaybackOptions Instance::streamingOptions(
 }
 
 void Instance::pause(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (data->streamed) {
 			if (data->streamed->instance.active()) {
@@ -1019,6 +1043,7 @@ void Instance::pause(AudioMsgId::Type type) {
 }
 
 void Instance::stop(AudioMsgId::Type type, bool asFinished) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (data->streamed) {
 			clearStreamed(data);
@@ -1043,6 +1068,40 @@ void Instance::stopAndClear(not_null<Data*> data) {
 	stop(data->type);
 	*data = Data(data->type, data->overview);
 	_tracksFinished.fire_copy(data->type);
+}
+
+bool Instance::usesDocument(not_null<const DocumentData*> document) const {
+	for (const auto type : {
+			AudioMsgId::Type::Song,
+			AudioMsgId::Type::Voice }) {
+		const auto data = getData(type);
+		if (data->current.audio() == document.get()
+			|| data->seeking.audio() == document.get()
+			|| (data->streamed
+				&& data->streamed->id.audio() == document.get())) {
+			return true;
+		}
+		for (const auto &track : data->currentTracks) {
+			if (track.get() == document.get()) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void Instance::stopForDocument(not_null<DocumentData*> document) {
+	for (const auto type : {
+			AudioMsgId::Type::Song,
+			AudioMsgId::Type::Voice }) {
+		const auto data = getData(type);
+		if (data->current.audio() == document.get()
+			|| data->seeking.audio() == document.get()
+			|| (data->streamed
+				&& data->streamed->id.audio() == document.get())) {
+			stopAndClear(data);
+		}
+	}
 }
 
 void Instance::validateShuffleData(not_null<Data*> data) {
@@ -1192,6 +1251,7 @@ void Instance::setupShuffleData(not_null<Data*> data) {
 }
 
 void Instance::playPause(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (!data->streamed) {
 			play(data->current);
@@ -1212,6 +1272,7 @@ void Instance::playPause(AudioMsgId::Type type) {
 }
 
 void Instance::pauseOnCall(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	const auto state = getState(type);
 	if (!state.id
 		|| IsStopped(state.state)
@@ -1262,6 +1323,7 @@ void Instance::resumeSongAfterVoice(bool force) {
 }
 
 bool Instance::next(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		return moveInPlaylist(data, 1, false);
 	}
@@ -1269,6 +1331,7 @@ bool Instance::next(AudioMsgId::Type type) {
 }
 
 bool Instance::previous(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		return moveInPlaylist(data, -1, false);
 	}

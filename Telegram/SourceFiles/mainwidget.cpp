@@ -52,6 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_pinned_section.h"
 #include "history/view/history_view_scheduled_section.h"
+#include "history/view/history_view_secret_section.h"
 #include "history/view/history_view_service_message.h"
 #include "history/history_drag_area.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
@@ -66,6 +67,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "media/player/media_player_panel.h"
 #include "media/player/media_player_widget.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
@@ -643,6 +645,17 @@ bool MainWidget::setForwardDraft(
 		Data::ForwardDraft &&draft) {
 	const auto history = thread->owningHistory();
 	const auto items = session().data().idsToItems(draft.ids);
+	if (history->peer->isSecretChat()) {
+		if (items.size() != draft.ids.size()
+				|| !SecretChats::CanForward(history->peer, items)) {
+			_controller->showToast(
+				tr::lng_secret_forward_unavailable(tr::now));
+			return false;
+		}
+		if (draft.options == Data::ForwardOptions::PreserveInfo) {
+			draft.options = Data::ForwardOptions::NoSenderNames;
+		}
+	}
 	const auto topicRootId = thread->topicRootId();
 	const auto monoforumPeerId = thread->monoforumPeerId();
 	const auto error = GetErrorForSending(
@@ -909,7 +922,9 @@ void MainWidget::searchMessages(
 		return;
 	}
 	auto tags = Data::SearchTagsFromQuery(query);
-	const auto key = (tags.empty() || inChat.sublist())
+	const auto secretChat = inChat.history()
+		&& inChat.history()->peer->isSecretChat();
+	const auto key = (tags.empty() || inChat.sublist() || secretChat)
 		? inChat
 		: session().data().history(session().user());
 	const auto id = windowId();
@@ -922,6 +937,7 @@ void MainWidget::searchMessages(
 		&& (id.type != Window::SeparateType::News)
 		&& (id.type != Window::SeparateType::Archive || key.folder())
 		&& (id.type != Window::SeparateType::Forum || matches)
+		&& !secretChat
 		&& (!ForceComposeSearchOneColumn.value()
 			|| !isOneColumn()
 			|| (inChat.peer()
@@ -947,6 +963,10 @@ void MainWidget::searchMessages(
 					.history = sublist->owningHistory(),
 					.sublist = sublist,
 				}));
+		} else if (secretChat) {
+			controller()->showSection(
+				std::make_shared<HistoryView::SecretMemento>(
+					inChat.history()));
 		}
 		if ((!_mainSection
 			|| !_mainSection->searchInChatEmbedded(query, key, searchFrom))
@@ -1552,6 +1572,20 @@ void MainWidget::showHistory(
 		return;
 	} else if (showHistoryInDifferentWindow(peerId, params, showAtMsgId)) {
 		return;
+	}
+
+	if (peerId) {
+		if (const auto peer = session().data().peerLoaded(peerId)) {
+			if (peer->isSecretChat()) {
+				_controller->showSecretChat(
+					session().data().history(peer),
+					(showAtMsgId > 0)
+						? showAtMsgId
+						: MsgId(),
+					params);
+				return;
+			}
+		}
 	}
 
 	if (peerId && params.activation != anim::activation::background) {
@@ -2481,13 +2515,18 @@ std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 	return result;
 }
 
-bool MainWidget::preventsCloseSection(Fn<void()> callback) const {
-	if (Core::App().passcodeLocked()) {
+bool MainWidget::preventsCloseSection(
+		Fn<void()> callback,
+		Window::SectionCloseReason reason) const {
+	if (reason != Window::SectionCloseReason::Window
+		&& Core::App().passcodeLocked()) {
 		return false;
 	}
-	auto copy = callback;
-	return (_mainSection && _mainSection->preventsClose(std::move(copy)))
-		|| (_history && _history->preventsClose(std::move(callback)));
+	if (_mainSection
+		&& _mainSection->preventsClose(base::duplicate(callback), reason)) {
+		return true;
+	}
+	return _history && _history->preventsClose(std::move(callback), reason);
 }
 
 bool MainWidget::preventsCloseSection(
@@ -2496,14 +2535,6 @@ bool MainWidget::preventsCloseSection(
 	return !params.thirdColumn
 		&& (params.activation != anim::activation::background)
 		&& preventsCloseSection(std::move(callback));
-}
-
-bool MainWidget::preventsLock(Fn<void()> callback) const {
-	const auto chat = dynamic_cast<HistoryView::ChatWidget*>(
-		_mainSection.data());
-	return chat
-		? chat->preventsLock(std::move(callback))
-		: preventsCloseSection(std::move(callback));
 }
 
 void MainWidget::showNonPremiumLimitToast(bool download) {

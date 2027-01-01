@@ -65,6 +65,11 @@ public:
 	};
 
 	StorageFileLocation() = default;
+	[[nodiscard]] static StorageFileLocation Encrypted(
+		int32 dc,
+		uint64 remoteId,
+		uint64 accessHash,
+		uint64 localId);
 	StorageFileLocation(
 		int32 dcId,
 		UserId self,
@@ -77,6 +82,7 @@ public:
 
 	[[nodiscard]] int32 dcId() const;
 	[[nodiscard]] uint64 objectId() const;
+	[[nodiscard]] uint64 encryptedRemoteId() const;
 	[[nodiscard]] MTPInputFileLocation tl(UserId self) const;
 
 	[[nodiscard]] QByteArray serialize() const;
@@ -310,6 +316,7 @@ struct GeoPointLocation {
 	int32 height = 0;
 	int32 zoom = 0;
 	int32 scale = 0;
+	bool memoryOnly = false;
 };
 
 inline bool operator==(
@@ -321,7 +328,8 @@ inline bool operator==(
 		&& (a.width == b.width)
 		&& (a.height == b.height)
 		&& (a.zoom == b.zoom)
-		&& (a.scale == b.scale);
+		&& (a.scale == b.scale)
+		&& (a.memoryOnly == b.memoryOnly);
 }
 
 inline bool operator<(
@@ -334,7 +342,8 @@ inline bool operator<(
 		a.width,
 		a.height,
 		a.zoom,
-		a.scale)
+		a.scale,
+		a.memoryOnly)
 		< std::tie(
 			b.access,
 			b.lat,
@@ -342,7 +351,8 @@ inline bool operator<(
 			b.width,
 			b.height,
 			b.zoom,
-			b.scale);
+			b.scale,
+			b.memoryOnly);
 }
 
 inline bool operator!=(

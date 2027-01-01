@@ -18,8 +18,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "platform/platform_file_utilities.h"
 #include "storage/file_download_mtproto.h"
+#include "storage/file_download_secret.h"
 #include "storage/file_download_web.h"
 #include "storage/storage_account.h"
+#include "storage/storage_media_cache.h"
 
 namespace {
 
@@ -143,7 +145,21 @@ Main::Session &FileLoader::session() const {
 	return *_session;
 }
 
+Storage::MediaCache *FileLoader::cacheDatabase(bool create) const {
+	return &_session->data().mediaCache();
+}
+
+void FileLoader::finishSecretCopy(const Core::FileLocation &source) {
+	Expects(_secretFile != nullptr);
+
+	_secretFile->copy(source);
+}
+
 void FileLoader::finishWithBytes(const QByteArray &data) {
+	if (_secretFile) {
+		_secretFile->cached(OwningBytes(data));
+		return;
+	}
 	_data = OwningBytes(data);
 	_localStatus = LocalStatus::Loaded;
 	if (!_filename.isEmpty() && _toCache == LoadToCacheAsWell) {
@@ -172,7 +188,8 @@ void FileLoader::finishWithBytes(const QByteArray &data) {
 }
 
 QImage FileLoader::imageData() const {
-	if (_imageData.isNull()
+	if (!_secretFile
+		&& _imageData.isNull()
 		&& !_imageRead
 		&& _locationType == UnknownFileLocation) {
 		readImage();
@@ -204,11 +221,15 @@ float64 FileLoader::currentProgress() const {
 }
 
 bool FileLoader::setFileName(const QString &fileName) {
-	if (_toCache != LoadToCacheAsWell || !_filename.isEmpty()) {
+	if (_toCache != LoadToCacheAsWell
+		|| !_filename.isEmpty()
+		|| (_secretFile && _secretFile->finishing())) {
 		return fileName.isEmpty() || (fileName == _filename);
 	}
 	_filename = fileName;
-	_file.setFileName(_filename);
+	if (!_secretFile) {
+		_file.setFileName(_filename);
+	}
 	return true;
 }
 
@@ -267,6 +288,10 @@ void FileLoader::localLoaded(
 		const QByteArray &imageFormat,
 		const QImage &imageData) {
 	_localLoading = nullptr;
+	if (_secretFile) {
+		_secretFile->cached(OwningBytes(result.data));
+		return;
+	}
 	if (result.data.isEmpty()) {
 		_localStatus = LocalStatus::NotFound;
 		start();
@@ -293,7 +318,9 @@ void FileLoader::localLoaded(
 }
 
 void FileLoader::start() {
-	if (_finished || tryLoadLocal()) {
+	if (_finished
+		|| (_secretFile && !_secretFile->start())
+		|| tryLoadLocal()) {
 		return;
 	} else if (_fromCloud == LoadFromLocalOnly) {
 		cancel();
@@ -306,7 +333,8 @@ void FileLoader::start() {
 }
 
 bool FileLoader::checkForOpen() {
-	if (_filename.isEmpty()
+	if (_secretFile
+		|| _filename.isEmpty()
 		|| (_toCache != LoadToFileOnly)
 		|| _fileIsOpen) {
 		return true;
@@ -337,7 +365,7 @@ void FileLoader::loadLocal(const Storage::Cache::Key &key) {
 				std::move(image));
 		});
 	};
-	_session->data().cache().get(
+	cacheDatabase(false)->get(
 		key,
 		[=, callback = std::move(done)](QByteArray &&value) mutable {
 			if (!readImage || value.startsWith(kPartialPrefix)) {
@@ -367,7 +395,17 @@ bool FileLoader::tryLoadLocal() {
 
 	if (_toCache == LoadToCacheAsWell) {
 		const auto key = cacheKey();
-		if (key.low || key.high) {
+		const auto cache = (key.low || key.high)
+			? cacheDatabase(false)
+			: nullptr;
+		if (cache) {
+			if (_secretFile) {
+				_localStatus = LocalStatus::Loading;
+				if (_secretFile->read(cache, key)) {
+					notifyAboutProgress();
+				}
+				return true;
+			}
 			loadLocal(key);
 			notifyAboutProgress();
 		}
@@ -387,7 +425,15 @@ void FileLoader::cancel() {
 }
 
 void FileLoader::cancel(FailureReason fail) {
+	if (_secretFile && _finished) {
+		return;
+	}
 	const auto started = (currentOffset() > 0);
+	if (_secretFile) {
+		_cancelled = _finished = true;
+		_localLoading = nullptr;
+		_secretFile->cancel();
+	}
 
 	cancelHook();
 
@@ -406,11 +452,16 @@ void FileLoader::cancel(FailureReason fail) {
 	}
 	if (weak) {
 		_filename = QString();
-		_file.setFileName(_filename);
+		if (!_secretFile) {
+			_file.setFileName(_filename);
+		}
 	}
 }
 
 int64 FileLoader::currentOffset() const {
+	if (_secretFile) {
+		return _secretFile->offset();
+	}
 	return (_fileIsOpen ? _file.size() : _data.size()) - _skippedBytes;
 }
 
@@ -522,13 +573,18 @@ bool FileLoader::finalizeResult() {
 		if ((_toCache == LoadToCacheAsWell)
 			&& (_data.size() <= Storage::kMaxFileInMemory)
 			&& (key.low || key.high)) {
-			_session->data().cache().put(
-				cacheKey(),
-				Storage::Cache::Database::TaggedValue(
-					base::duplicate((!_fullSize || _data.size() == _fullSize)
-						? _data
-						: (QByteArray(kPartialPrefix) + _data)),
-					_cacheTag));
+			if (const auto cache = cacheDatabase()) {
+				cache->put(
+					key,
+					Storage::Cache::Database::TaggedValue(
+						base::duplicate((!_fullSize
+							|| _data.size()
+								== _fullSize)
+							? _data
+							: (QByteArray(kPartialPrefix)
+								+ _data)),
+						_cacheTag));
+			}
 		}
 	}
 	if (_decodeImageInBackground

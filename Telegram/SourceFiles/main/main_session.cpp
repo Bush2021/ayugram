@@ -52,12 +52,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session_settings.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_faq_suggestions.h"
 #include "settings/settings_recent_searches.h"
 #include "storage/download_manager_mtproto.h"
 #include "storage/file_download.h"
 #include "storage/file_upload.h"
 #include "storage/storage_account.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_facade.h"
 #include "support/support_helper.h"
 #include "tgw/tgw_storage.h"
@@ -177,6 +179,7 @@ Session::Session(
 , _scheduledMessages(std::make_unique<Data::ScheduledMessages>(this))
 , _welcomeMessages(std::make_unique<Data::WelcomeMessages>(this))
 , _ephemeralMessages(std::make_unique<Data::EphemeralMessages>(this))
+, _secretChats(std::make_unique<SecretChats::Instance>(this))
 , _sponsoredMessages(std::make_unique<Data::SponsoredMessages>(this))
 , _topPeers(std::make_unique<Data::TopPeers>(this, Data::TopPeerType::Chat))
 , _topBotApps(
@@ -237,6 +240,8 @@ Session::Session(
 , _saveSettingsTimer([=] { saveSettings(); }) {
 	Expects(_settings != nullptr);
 
+	_secretChats->restore();
+
 	_api->requestTermsUpdate();
 	_api->requestFullPeer(_user);
 
@@ -276,6 +281,21 @@ Session::Session(
 				if (!phone.isEmpty()) {
 					_api->instance().requestConfig();
 				}
+			}
+		}, _lifetime);
+
+		local().voiceDrafts().changes(
+		) | rpl::on_next([=](Storage::VoiceDraftId id) {
+			const auto history = data().historyLoaded(id.peer);
+			const auto thread = history
+				? history->threadFor(
+					id.key.topicRootId(),
+					id.key.monoforumPeerId())
+				: nullptr;
+			if (thread) {
+				thread->cloudDraftTextCache().clear();
+				thread->updateChatListSortPosition();
+				thread->updateChatListEntry();
 			}
 		}, _lifetime);
 
@@ -398,6 +418,7 @@ void Session::finishLogout() {
 }
 
 Session::~Session() {
+	_secretChats->shutdown();
 	Wallet::CloseWallet(this);
 	unlockTerms();
 	data().clear();
@@ -688,6 +709,7 @@ void Session::uploadsStopWithConfirmation(Fn<void()> done) {
 }
 
 void Session::uploadsStop() {
+	_secretChats->stopUploads();
 	_uploader->cancelAll();
 }
 

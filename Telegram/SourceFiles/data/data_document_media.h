@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/flags.h"
+#include "base/weak_ptr.h"
 
 class Image;
 class FileLoader;
@@ -77,6 +78,7 @@ public:
 	void checkStickerLarge(not_null<FileLoader*> loader);
 
 	void setBytes(const QByteArray &bytes);
+	void wipeBytes();
 	[[nodiscard]] QByteArray bytes() const;
 	[[nodiscard]] bool loaded(bool check = false) const;
 	[[nodiscard]] float64 progress() const;
@@ -116,6 +118,7 @@ private:
 	std::unique_ptr<Image> _sticker;
 	QByteArray _bytes;
 	QByteArray _videoThumbnailBytes;
+	bool _secretFile = false;
 	Flags _flags;
 	bool _stickerLoading = false;
 

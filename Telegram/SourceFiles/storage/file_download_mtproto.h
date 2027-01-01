@@ -54,14 +54,21 @@ public:
 
 	Data::FileOrigin fileOrigin() const override;
 	uint64 objId() const override;
+	Storage::MediaCache *cacheDatabase(
+		bool create = true) const override;
 
 private:
+	friend struct Core::SecretChatsSelftests::DownloadAccess;
+
+	friend class Storage::SecretFileDownload;
+
 	Storage::Cache::Key cacheKey() const override;
 	std::optional<MediaKey> fileLocationKey() const override;
 	void startLoading() override;
 	void startLoadingWithPartial(const QByteArray &data) override;
 	void cancelHook() override;
 
+	[[nodiscard]] bool hasRequestCapacity() const;
 	bool readyToRequest() const override;
 	int64 takeNextRequestOffset() override;
 	bool feedPart(int64 offset, const QByteArray &bytes) override;

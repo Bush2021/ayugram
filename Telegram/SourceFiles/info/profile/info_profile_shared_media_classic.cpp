@@ -350,7 +350,7 @@ object_ptr<Ui::SlideWrap<Ui::RpWidget>> SetupSharedMediaClassic(
 
 	if (!topic) {
 		addStoriesButton(peer, st::infoIconMediaStories);
-		addPeerGiftsButton(peer, st::infoIconMediaGifts);
+		addPeerGiftsButton(ProfilePeer(peer), st::infoIconMediaGifts);
 		addSavedSublistButton(peer, st::infoIconMediaSaved);
 	}
 	addMediaButton(MediaType::Photo, st::infoIconMediaPhoto);
@@ -366,7 +366,7 @@ object_ptr<Ui::SlideWrap<Ui::RpWidget>> SetupSharedMediaClassic(
 		addSimilarPeersButton(bot, st::infoIconMediaBot);
 	} else if (const auto channel = peer->asBroadcast()) {
 		addSimilarPeersButton(channel, st::infoIconMediaChannel);
-	} else if (const auto user = peer->asUser()) {
+	} else if (const auto user = peer->asOneOnOne()) {
 		addCommonGroupsButton(user, st::infoIconMediaGroup);
 	}
 

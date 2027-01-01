@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/choose_filter_box.h"
 #include "boxes/peer_list_box.h"
 #include "boxes/report_messages_box.h"
+#include "boxes/secret_chat_key_box.h"
 #include "boxes/share_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/translate_box.h"
@@ -49,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 #include "data/data_peer_values.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/ui/dialogs_layout.h"
@@ -66,6 +68,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_list.h"
 #include "info/profile/info_profile_agent_section.h"
+#include "info/profile/info_profile_direct_messages.h"
 #include "info/profile/info_profile_icon.h"
 #include "info/profile/info_profile_phone_menu.h"
 #include "info/profile/info_profile_text.h"
@@ -78,11 +81,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_mute.h"
+#include "secret_chats/secret_chats_discard.h"
 #include "settings/settings_common.h"
 #include "support/support_helper.h"
 #include "ui/boxes/peer_qr_box.h"
 #include "ui/boxes/report_box_graphics.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/toggle_arrow.h"
 #include "ui/text/format_values.h"
@@ -109,6 +113,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+
 #include "styles/style_boxes.h"
 #include "styles/style_channel_earn.h" // st::channelEarnCurrencyCommonMargins
 #include "styles/style_chat_helpers.h"
@@ -119,11 +126,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h" // settingsButtonRightSkip.
 #include "styles/style_window.h" // mainMenuToggleFourStrokes.
 
-#include <QtGui/QGuiApplication>
-#include <QtGui/QClipboard>
-
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/boxes/common_messages_box.h"
 #include "ayu/ui/utils/ayu_profile_values.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ui/text/text_entity.h"
@@ -1318,6 +1323,7 @@ private:
 	void addJoinChannelAction(not_null<ChannelData*> channel);
 	void fillUserActions(not_null<UserData*> user);
 	void fillChannelActions(not_null<ChannelData*> channel);
+	void fillSecretChatActions(not_null<SecretChatData*> chat);
 
 	not_null<Controller*> _controller;
 	Ui::VerticalBlocks _blocks;
@@ -1754,7 +1760,7 @@ BlockPart DetailsFiller::makeInfo() {
 				}
 			});
 	};
-	if (const auto user = _peer->asUser()) {
+	if (const auto user = _peer->asOneOnOne()) {
 		if (user->session().supportMode()) {
 			addInfoLineGeneric(
 				user->session().supportHelper().infoLabelValue(user),
@@ -2208,7 +2214,7 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 				object_ptr<Ui::FixedHeightWidget>(
 					inner,
 					stUserpic.photoSize + rect::m::sum::v(stLabeled)));
-			const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+			const auto userpic = Ui::CreateChild<Ui::Userpic>(
 				line,
 				item->history()->peer,
 				st::infoPersonalChannelUserpic);
@@ -2217,7 +2223,6 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 				-st::infoPersonalChannelUserpicSkip
 					+ (stLabeled.left() - stUserpic.photoSize) / 2,
 				stLabeled.top());
-			userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 			const auto date = Ui::CreateChild<Ui::FlatLabel>(
 				line,
@@ -2965,6 +2970,8 @@ void DetailsFiller::buildBlocks() {
 	if (const auto user = _sublist ? nullptr : _peer->asUser()) {
 		_blocks.add(makePersonalChannel(user));
 		_blocks.addSeparator();
+	} else if (const auto channel = _peer->asBroadcast()) {
+		AddDirectMessages(_blocks, _controller, channel);
 	}
 	if (Data::PeerLinkedCommunityId(_peer)) {
 		_blocks.add(makeCommunityLink(_peer));
@@ -3310,6 +3317,12 @@ void ActionsFiller::addReportAction() {
 }
 
 void ActionsFiller::addBlockAction(not_null<UserData*> user) {
+	if (user->isSelf() || user->isSupport() || user->isVerifyCodes()) {
+		return;
+	}
+	const auto suggestReport = _peer->isSecretChat()
+		? std::variant<v::null_t, bool>(false)
+		: v::null;
 	const auto controller = _controller->parentController();
 	const auto window = &controller->window();
 
@@ -3350,7 +3363,7 @@ void ActionsFiller::addBlockAction(not_null<UserData*> user) {
 				Window::PeerMenuBlockUserBox,
 				window,
 				user,
-				v::null,
+				suggestReport,
 				v::null));
 		}
 	};
@@ -3441,9 +3454,7 @@ void ActionsFiller::fillUserActions(not_null<UserData*> user) {
 		_wrap->add(CreateSkipWidget(_wrap, st::infoBlockButtonSkip));
 		addReportAction();
 	}
-	if (!user->isSelf() && !user->isSupport() && !user->isVerifyCodes()) {
-		addBlockAction(user);
-	}
+	addBlockAction(user);
 }
 
 void ActionsFiller::fillChannelActions(
@@ -3456,9 +3467,68 @@ void ActionsFiller::fillChannelActions(
 	}
 }
 
+void ActionsFiller::fillSecretChatActions(
+		not_null<SecretChatData*> chat) {
+	startBlock();
+	const auto controller = _controller->parentController();
+	const auto button = AddActionButton(
+		_wrap,
+		tr::lng_secret_chat_key_title(),
+		chat->keyHashValue() | rpl::map(
+			[](const QByteArray &keyHash) {
+			return !keyHash.isEmpty();
+		}),
+		[=] { controller->uiShow()->show(
+			Box(
+			SecretChatKeyBox,
+			chat)); },
+		&st::infoIconEncryptionKey)->entity();
+
+	const auto size = st::infoSecretChatKeySize;
+	const auto preview = Ui::CreateChild<Ui::RpWidget>(button);
+	preview->resize(size, size);
+	preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+	preview->show();
+	const auto image = preview->lifetime().make_state<QImage>();
+	chat->keyHashValue(
+	) | rpl::on_next([=](const QByteArray &keyHash) {
+		*image = SecretChatKeyImage(keyHash, size);
+		preview->update();
+	}, preview->lifetime());
+	button->sizeValue(
+	) | rpl::on_next([=](QSize buttonSize) {
+		preview->moveToRight(
+			st::settingsButtonRightSkip,
+			(buttonSize.height() - size) / 2,
+			buttonSize.width());
+	}, preview->lifetime());
+	preview->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = QPainter(preview);
+		p.drawImage(0, 0, *image);
+	}, preview->lifetime());
+
+	if (const auto user = chat->user()) {
+		addShareContactAction(user);
+		addBlockAction(user);
+		AddActionButton(
+			_wrap,
+			tr::lng_report_spam(),
+			rpl::combine(
+				chat->flagsValue(),
+				IsContactValue(user)
+			) | rpl::map([=] { return SecretChats::CanReportSpam(chat); }),
+			[=] { SecretChats::ShowReportSecretChatBox(controller, chat); },
+			&st::infoIconReport,
+			st::infoBlockButton);
+	}
+}
+
 void ActionsFiller::fill() {
 	if (const auto user = _peer->asUser()) {
 		fillUserActions(user);
+	} else if (const auto secretChat = _peer->asSecretChat()) {
+		fillSecretChatActions(secretChat);
 	} else if (const auto channel = _peer->asChannel()) {
 		if (!channel->isMegagroup()) {
 			fillChannelActions(channel);

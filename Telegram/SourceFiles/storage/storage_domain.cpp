@@ -13,9 +13,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_secret_chat_file.h"
 #include "storage/serialize_common.h"
-#include "tgw/tgw_storage.h"
+#include "storage/storage_account.h"
+#include "storage/storage_domain_reset.h"
+#include "storage/storage_secret_chat_context.h"
 
 namespace Storage {
 
@@ -64,6 +68,7 @@ enum class ReadKeyDataResult {
 // those, so raw stream fields would not be covered by its md5.
 constexpr auto kKeyDataMagic = quint32(0x4B443200);
 constexpr auto kKeyDataFormatVersion = quint32(2);
+constexpr auto kPendingAccountReset = qint32(-0x525354);
 constexpr auto kMaxWrapCount = quint32(2);
 
 [[nodiscard]] QString BaseGlobalPath() {
@@ -80,10 +85,70 @@ constexpr auto kMaxWrapCount = quint32(2);
 	return u"wallet_keyring_"_q + dataName;
 }
 
+[[nodiscard]] bool KeyDataOrQuarantineExists(
+		const QString &name,
+		const QString &path) {
+	for (const auto suffix : { 's', '0', '1' }) {
+		if (QFileInfo::exists(path + name + suffix)
+			|| QFileInfo::exists(
+				path + name + suffix + u".corrupt"_q)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void QuarantineKeyData(const QString &name, const QString &path) {
+	for (const auto suffix : { 's', '0', '1' }) {
+		const auto from = path + name + suffix;
+		if (!QFileInfo::exists(from)) {
+			continue;
+		}
+		const auto to = from + u".corrupt"_q;
+		QFile::remove(to);
+		if (!QFile::rename(from, to)) {
+			LOG(
+				("App Error: could not quarantine '%1'.").arg(
+				from));
+		}
+	}
+	if (!details::SyncDirectoryToDisk(path + name + 's')) {
+		LOG(("App Error: could not sync the quarantined key data."));
+	}
+}
+
+void RestoreQuarantinedKeyData(const QString &name, const QString &path) {
+	for (const auto suffix : { 's', '0', '1' }) {
+		const auto to = path + name + suffix;
+		const auto from = to + u".corrupt"_q;
+		if (!QFileInfo::exists(from) || QFileInfo::exists(to)) {
+			continue;
+		}
+		if (!QFile::rename(from, to)) {
+			LOG(("App Error: could not restore '%1'.").arg(from));
+		}
+	}
+}
+
 [[nodiscard]] QByteArray RandomSalt() {
 	auto result = QByteArray(LocalEncryptSaltSize, Qt::Uninitialized);
 	base::RandomFill(result.data(), result.size());
 	return result;
+}
+
+[[nodiscard]] QByteArray MigrationSaltFromLocalKey(
+		const MTP::AuthKeyPtr &localKey) {
+	Expects(localKey != nullptr);
+
+	constexpr auto kInfo = "tprivate legacy migration salt v1";
+	const auto mac = openssl::HmacSha256(
+		localKey->data(),
+		bytes::const_span(
+			reinterpret_cast<const bytes::type*>(kInfo),
+			sizeof(kInfo) - 1));
+	return QByteArray(
+		reinterpret_cast<const char*>(mac.data()),
+		mac.size());
 }
 
 [[nodiscard]] bool SameWrapKey(const PasscodeWrap &a, const PasscodeWrap &b) {
@@ -248,6 +313,45 @@ void WriteKeyData(
 	file.writeData(trailer);
 }
 
+void InstallOpenWrap(KeyData &data, const MTP::AuthKeyPtr &key) {
+	Expects(key != nullptr);
+
+	data.openSalt = RandomSalt();
+	const auto wrapKey = CreateLocalKey(QByteArray(), data.openSalt);
+	data.openKeyEncrypted = WrapLocalKey(key, wrapKey);
+	data.openKeyVerified = WrapOpensLocalKey(
+		data.openKeyEncrypted,
+		wrapKey,
+		key);
+}
+
+void WriteResetKey(
+		const QString &name,
+		const KeyData &data,
+		const QByteArray &accountsInfo,
+		Fn<void(bool)> done) {
+	if (data.legacy
+		|| !data.openKeyVerified
+		|| data.openKeyEncrypted.isEmpty()
+		|| !data.passcodeWraps.empty()) {
+		done(false);
+		return;
+	}
+
+	auto file = FileWriteDescriptor(ComputeKeyName(name), BaseGlobalPath());
+	WriteKeyData(file, data, accountsInfo);
+	file.finishAsync([
+		done = std::move(done),
+		release = SecretChatContext::HoldExit()
+	](bool written) mutable {
+		if (!written) {
+			LOG(("App Error: could not write reset state."));
+		}
+		done(written);
+		release();
+	});
+}
+
 } // namespace
 
 PasscodeVerification::PasscodeVerification(quint64 nonce)
@@ -336,12 +440,12 @@ StartResult Domain::start(PasscodeDerivation derived) {
 			writeAccounts();
 		}
 		return StartResult::Success;
+	} else if (modern == StartModernResult::Resetting) {
+		return StartResult::Resetting;
 	} else if (modern == StartModernResult::IncorrectPasscode) {
 		return StartResult::IncorrectPasscode;
-	} else if (modern == StartModernResult::Failed) {
-		// startFromScratch() drops a local key startModern() already read.
-		startFromScratch();
-		return StartResult::Success;
+	} else if (modern != StartModernResult::Empty) {
+		return StartResult::Failed;
 	}
 	auto legacy = std::make_unique<Main::Account>(_owner, _dataName, 0);
 	const auto result = legacy->legacyStart(derived._passcode);
@@ -372,7 +476,9 @@ void Domain::startWithSingleAccount(
 		migrateFromLegacy(passcode);
 		account->start(nullptr);
 	} else {
-		generateLocalKey();
+		if (!_localKey) {
+			generateLocalKey();
+		}
 		account->start(account->prepareToStart(_localKey));
 	}
 	_owner->accountAddedInStorage(Main::Domain::AccountWithIndex{
@@ -386,24 +492,20 @@ void Domain::generateLocalKey() {
 	Expects(_keyData->openKeyEncrypted.isEmpty());
 	Expects(_keyData->passcodeWraps.empty());
 
-	auto pass = QByteArray(MTP::AuthKey::kSize, Qt::Uninitialized);
-	base::RandomFill(pass.data(), pass.size());
-	const auto salt = RandomSalt();
-	_localKey = CreateLocalKey(pass, salt);
-
+	_localKey = NewLocalKey();
 	installOpenWrap(*_keyData);
 }
 
-void Domain::installOpenWrap(KeyData &data) const {
-	Expects(_localKey != nullptr);
+MTP::AuthKeyPtr Domain::NewLocalKey() {
+	auto pass = QByteArray(MTP::AuthKey::kSize, Qt::Uninitialized);
+	base::RandomFill(pass.data(), pass.size());
+	auto result = CreateLocalKey(pass, RandomSalt());
+	SecretChats::WipeAndClear(pass);
+	return result;
+}
 
-	data.openSalt = RandomSalt();
-	const auto wrapKey = CreateLocalKey(QByteArray(), data.openSalt);
-	data.openKeyEncrypted = WrapLocalKey(_localKey, wrapKey);
-	data.openKeyVerified = WrapOpensLocalKey(
-		data.openKeyEncrypted,
-		wrapKey,
-		_localKey);
+void Domain::installOpenWrap(KeyData &data) const {
+	InstallOpenWrap(data, _localKey);
 }
 
 // Turning the app lock on drops the open wrap, recording its absence with
@@ -476,8 +578,9 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 		_keyData->passcodeWraps.clear();
 		_keyData->committed = 0;
 	} else {
-		auto fresh = prepareNewWrap(passcode);
-		if (!installPasscodeWrap(*_keyData, fresh, 1)) {
+		auto fresh = prepareMigrationWrap(passcode);
+		const auto wrapKey = installPasscodeWrap(*_keyData, fresh, 1);
+		if (!wrapKey) {
 			return;
 		}
 		dropOpenWrap(*_keyData);
@@ -492,10 +595,22 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 Domain::StartModernResult Domain::startModern(
 		PasscodeDerivation &derived) {
 	const auto name = ComputeKeyName(_dataName);
+	const auto path = BaseGlobalPath();
 
 	FileReadDescriptor file;
-	if (!ReadFile(file, name, BaseGlobalPath())) {
-		return StartModernResult::Empty;
+	RestoreQuarantinedKeyData(name, path);
+	const auto readFile = ReadFileClassified(file, name, path);
+	if (readFile != FileReadOutcome::Success) {
+		if (!KeyDataOrQuarantineExists(name, path)) {
+			*_keyData = KeyData();
+			_keyDataDirty = false;
+			return StartModernResult::Empty;
+		} else if (readFile == FileReadOutcome::Corrupt) {
+			LOG(("App Error: the accounts key file is damaged."));
+			QuarantineKeyData(name, path);
+			return StartModernResult::Damaged;
+		}
+		return StartModernResult::Failed;
 	}
 	LOG(("App Info: reading accounts info..."));
 
@@ -503,7 +618,11 @@ Domain::StartModernResult Domain::startModern(
 	auto infoEncrypted = QByteArray();
 	const auto read = ReadKeyData(file.stream, parsed, infoEncrypted);
 	if (read == ReadKeyDataResult::Failed) {
-		return StartModernResult::Failed;
+		LOG(
+			("App Error: the accounts key file could not be "
+				"parsed."));
+		QuarantineKeyData(name, path);
+		return StartModernResult::Damaged;
 	} else if (read == ReadKeyDataResult::UnsupportedKdf) {
 		return StartModernResult::IncorrectPasscode;
 	}
@@ -600,8 +719,13 @@ Domain::StartModernResult Domain::startModern(
 	_localKey = std::make_shared<MTP::AuthKey>(key);
 	_keyData->openKeyVerified = openKey && openKey->equals(_localKey);
 	openKey = nullptr;
+	auto withdraw = [&]() {
+		_localKey = nullptr;
+		_keyData->openKeyVerified = false;
+	};
 
-	if (_keyData->legacy) {
+	const auto wasLegacy = _keyData->legacy;
+	if (wasLegacy) {
 		_keyData->legacyPasscode = !derived.empty();
 		migrateFromLegacy(derived._passcode);
 	}
@@ -617,18 +741,22 @@ Domain::StartModernResult Domain::startModern(
 		if (derived.empty() && _keyData->passcodeWraps.size() == 1) {
 			LOG(("App Info: the open wrap does not open the accounts info, "
 				"a passcode is needed."));
-			_localKey = nullptr;
-			_keyData->openKeyVerified = false;
+			withdraw();
 			return StartModernResult::IncorrectPasscode;
 		}
 		LOG(("App Error: could not decrypt info."));
+		withdraw();
 		return StartModernResult::Failed;
 	}
 	LOG(("App Info: reading encrypted info..."));
 	auto count = qint32();
 	info.stream >> count;
+	if (count == kPendingAccountReset && info.stream.atEnd()) {
+		return StartModernResult::Resetting;
+	}
 	if (count <= 0 || count > Main::Domain::kPremiumMaxAccounts) {
 		LOG(("App Error: bad accounts count: %1").arg(count));
+		withdraw();
 		return StartModernResult::Failed;
 	}
 
@@ -666,6 +794,7 @@ Domain::StartModernResult Domain::startModern(
 	}
 	if (sessions.empty()) {
 		LOG(("App Error: no accounts read."));
+		withdraw();
 		return StartModernResult::Failed;
 	}
 
@@ -680,37 +809,55 @@ Domain::StartModernResult Domain::startModern(
 
 void Domain::writeAccounts() {
 	Expects(!_owner->accounts().empty());
+	if (_rotatingLocalKey) {
+		Assert(_owner->accounts().size() == 1);
+		Assert(_owner->accounts().front().index
+			== _owner->activeForStorage());
+		return;
+	}
 	Expects(!_keyData->openKeyEncrypted.isEmpty()
 		|| !_keyData->passcodeWraps.empty());
 	Expects(_keyData->passcodeWraps.size() <= 1);
 
-	writeKeyData(*_keyData, false);
+	writeKeyData(*_keyData, prepareAccountsInfo(), false);
 	_keyDataDirty = false;
 }
 
 QByteArray Domain::prepareAccountsInfo() const {
-	Expects(_localKey != nullptr);
-
-	const auto &list = _owner->accounts();
-	auto keySize = sizeof(qint32) + sizeof(qint32) * list.size();
-
-	EncryptedDescriptor info(keySize);
-	info.stream << qint32(list.size());
-	for (const auto &[index, account] : list) {
-		info.stream << qint32(index);
+	auto indices = std::vector<qint32>();
+	for (const auto &[index, account] : _owner->accounts()) {
+		indices.push_back(index);
 	}
-	info.stream << qint32(_owner->activeForStorage());
-	return PrepareEncrypted(info, _localKey);
+	return prepareAccountsInfo(indices, _localKey);
 }
 
-bool Domain::writeKeyData(const KeyData &data, bool sync) const {
+QByteArray Domain::prepareAccountsInfo(
+		const std::vector<qint32> &indices,
+		const MTP::AuthKeyPtr &key) const {
+	Expects(key != nullptr);
+
+	auto keySize = sizeof(qint32) + sizeof(qint32) * indices.size();
+
+	EncryptedDescriptor info(keySize);
+	info.stream << qint32(indices.size());
+	for (const auto index : indices) {
+		info.stream << index;
+	}
+	info.stream << qint32(_owner->activeForStorage());
+	return PrepareEncrypted(info, key);
+}
+
+bool Domain::writeKeyData(
+		const KeyData &data,
+		const QByteArray &accountsInfo,
+		bool sync) const {
 	const auto path = BaseGlobalPath();
 	if (!QDir().exists(path)) {
 		QDir().mkpath(path);
 	}
 
 	FileWriteDescriptor key(ComputeKeyName(_dataName), path, sync);
-	WriteKeyData(key, data, prepareAccountsInfo());
+	WriteKeyData(key, data, accountsInfo);
 	return key.finish();
 }
 
@@ -724,11 +871,21 @@ bool Domain::writeKeyData(const KeyData &data, bool sync) const {
 // write before finish() returns.
 bool Domain::writeKeyDataChecked(const KeyData &data) const {
 	Expects(!_owner->accounts().empty());
+
+	return writeKeyDataChecked(data, prepareAccountsInfo());
+}
+
+bool Domain::writeKeyDataChecked(
+		const KeyData &data,
+		const QByteArray &accountsInfo) const {
 	Expects(!data.legacy);
 	Expects(!data.openKeyEncrypted.isEmpty() || !data.passcodeWraps.empty());
 	Expects(data.passcodeWraps.size() <= kMaxWrapCount);
 
-	const auto written = writeKeyData(data, true);
+	if (_rotatingLocalKey) {
+		return false;
+	}
+	const auto written = writeKeyData(data, accountsInfo, true);
 	if (!written) {
 		LOG(("App Error: could not write the accounts key file."));
 	}
@@ -814,30 +971,53 @@ bool Domain::writeWalletKeyring(const QByteArray &bytes) const {
 	return written;
 }
 
-bool Domain::removeWalletKeyring() {
-	const auto base = BaseGlobalPath() + ComputeWalletKeyringName(_dataName);
-	auto result = true;
-	for (const auto suffix : { 's', '0', '1' }) {
-		const auto path = base + suffix;
-		if (QFileInfo::exists(path) && !QFile::remove(path)) {
-			result = false;
-		}
-	}
-	return result;
+QString Domain::walletKeyringPath() const {
+	return BaseGlobalPath() + ComputeWalletKeyringName(_dataName);
 }
 
-void Domain::startFromScratch() {
-	if (!removeWalletKeyring()) {
-		LOG(("Wallet Error: could not remove the discarded device keyring."));
+bool Domain::removeWalletKeyring() {
+	return RemoveKeyringFiles(walletKeyringPath());
+}
+
+void Domain::commitResetKey(
+		MTP::AuthKeyPtr key,
+		Fn<void(bool)> done) {
+	auto data = KeyData();
+	InstallOpenWrap(data, key);
+	if (!data.openKeyVerified) {
+		done(false);
+		return;
 	}
-	Tgw::EraseDomainStorage(_owner, _dataName);
-	*_keyData = KeyData();
-	_keyDataDirty = false;
-	_verificationNonce = 0;
-	_localKey = nullptr;
-	startWithSingleAccount(
-		QByteArray(),
-		std::make_unique<Main::Account>(_owner, _dataName, 0));
+	auto pending = EncryptedDescriptor(sizeof(qint32));
+	pending.stream << kPendingAccountReset;
+	WriteResetKey(
+		_dataName,
+		data,
+		PrepareEncrypted(pending, key),
+		crl::guard(_owner, [=](bool written) {
+			if (written) {
+				*_keyData = data;
+				_localKey = key;
+			}
+			done(written);
+		}));
+}
+
+void Domain::finishResetFromScratch(Fn<void(bool)> done) {
+	WriteResetKey(
+		_dataName,
+		*_keyData,
+		prepareAccountsInfo({ 0 }, _localKey),
+		crl::guard(_owner, [=](bool written) {
+			if (written) {
+				_keyDataDirty = false;
+				_verificationNonce = 0;
+				startWithSingleAccount(
+					QByteArray(),
+					std::make_unique<Main::Account>(_owner, _dataName, 0));
+			}
+			done(written);
+		}));
 }
 
 std::unique_ptr<PasscodeWrap> Domain::wrapToOpen() const {
@@ -862,6 +1042,19 @@ PasscodeDerivation Domain::prepareNewWrap(const QByteArray &passcode) const {
 			.kdf = DefaultPasscodeKdf(),
 			.salt = RandomSalt(),
 		}),
+		passcode);
+}
+
+PasscodeDerivation Domain::prepareMigrationWrap(
+		const QByteArray &passcode) const {
+	Expects(_localKey != nullptr);
+
+	return PasscodeDerivation(
+		std::make_unique<PasscodeWrap>(
+			PasscodeWrap{
+				.kdf = DefaultPasscodeKdf(),
+				.salt = MigrationSaltFromLocalKey(_localKey),
+			}),
 		passcode);
 }
 
@@ -896,7 +1089,14 @@ std::optional<PasscodeVerification> Domain::verifyPasscode(
 
 std::optional<PasscodeVerification> Domain::verifyPasscode(
 		PasscodeDerivation derived) {
-	if (!checkPasscode(std::move(derived))) {
+	Expects(_localKey != nullptr);
+
+	const auto wrap = wrapToOpen();
+	if (!wrap) {
+		return std::nullopt;
+	}
+	const auto key = derived.keyFor(*wrap);
+	if (!key || !WrapOpensLocalKey(wrap->keyEncrypted, key, _localKey)) {
 		return std::nullopt;
 	}
 	auto nonce = quint64();
@@ -993,7 +1193,8 @@ SetPasscodeResult Domain::installPasscode(
 	const auto wrapKey = installPasscodeWrap(staged, derived, generation);
 	if (!wrapKey) {
 		return SetPasscodeResult::Failed;
-	} else if (!writeKeyDataChecked(staged)) {
+	}
+	if (!writeKeyDataChecked(staged)) {
 		return SetPasscodeResult::Failed;
 	} else if (!wrapOnDiskOpensLocalKey(
 			staged.passcodeWraps.back(),
@@ -1112,6 +1313,40 @@ void Domain::clearPasscodeAfterReset() {
 	_verificationNonce = 0;
 
 	_passcodeKeyChanged.fire({});
+}
+
+void Domain::commitLogoutKey(MTP::AuthKeyPtr key, Fn<void(bool)> done) {
+	Expects(_rotatingLocalKey);
+
+	auto data = *_keyData;
+	data.legacy = false;
+	data.legacyPasscode = false;
+	data.passcodeWraps.clear();
+	++data.committed;
+	InstallOpenWrap(data, key);
+	const auto index = _owner->accounts().front().index;
+	WriteResetKey(
+		_dataName,
+		data,
+		prepareAccountsInfo({ index }, key),
+		crl::guard(_owner, [=](bool written) {
+			if (!written) {
+				done(false);
+				return;
+			}
+			_localKey = key;
+			*_keyData = data;
+			_keyDataDirty = false;
+			_verificationNonce = 0;
+			_owner->active().local().replaceLocalKey(key);
+			details::SyncAsync([
+				done,
+				release = SecretChatContext::HoldExit()
+			]() mutable {
+				done(true);
+				release();
+			});
+		}));
 }
 
 int Domain::oldVersion() const {

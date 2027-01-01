@@ -202,12 +202,30 @@ StorageFileLocation StorageFileLocation::convertToModernPeerPhoto(
 	return result;
 }
 
+StorageFileLocation StorageFileLocation::Encrypted(
+		int32 dc,
+		uint64 remoteId,
+		uint64 accessHash,
+		uint64 localId) {
+	auto result = StorageFileLocation();
+	result._type = Type::Encrypted;
+	result._dcId = dc;
+	result._id = localId;
+	result._volumeId = remoteId;
+	result._accessHash = accessHash;
+	return result;
+}
+
 int32 StorageFileLocation::dcId() const {
 	return _dcId;
 }
 
 uint64 StorageFileLocation::objectId() const {
 	return _id;
+}
+
+uint64 StorageFileLocation::encryptedRemoteId() const {
+	return (_type == Type::Encrypted) ? _volumeId : 0;
 }
 
 MTPInputFileLocation StorageFileLocation::tl(UserId self) const {
@@ -220,8 +238,8 @@ MTPInputFileLocation StorageFileLocation::tl(UserId self) const {
 			MTP_bytes(_fileReference));
 
 	case Type::Encrypted:
-		return MTP_inputSecureFileLocation(
-			MTP_long(_id),
+		return MTP_inputEncryptedFileLocation(
+			MTP_long(_volumeId ? _volumeId : _id),
 			MTP_long(_accessHash));
 
 	case Type::Document:
@@ -471,6 +489,8 @@ Storage::Cache::Key StorageFileLocation::cacheKey() const {
 			_id };
 
 	case Type::Encrypted:
+		return Key{ shifted | sliced | (_volumeId ? (1ULL << 32) : 0), _id };
+
 	case Type::Secure:
 		return Key{ shifted | sliced, _id };
 
@@ -593,6 +613,9 @@ bool operator==(const StorageFileLocation &a, const StorageFileLocation &b) {
 			&& (a._localId == b._localId);
 
 	case Type::Encrypted:
+		return (a._dcId == b._dcId) && (a._id == b._id)
+			&& (a._volumeId == b._volumeId);
+
 	case Type::Secure:
 		return (a._dcId == b._dcId) && (a._id == b._id);
 
@@ -646,6 +669,9 @@ bool operator<(const StorageFileLocation &a, const StorageFileLocation &b) {
 			< std::tie(b._localId, b._volumeId, b._dcId);
 
 	case Type::Encrypted:
+		return std::tie(a._id, a._dcId, a._volumeId)
+			< std::tie(b._id, b._dcId, b._volumeId);
+
 	case Type::Secure:
 		return std::tie(a._id, a._dcId) < std::tie(b._id, b._dcId);
 
@@ -791,7 +817,8 @@ std::optional<StorageImageLocation> StorageImageLocation::FromSerialized(
 }
 
 QByteArray DownloadLocation::serialize() const {
-	if (!valid()) {
+	const auto geo = std::get_if<GeoPointLocation>(&data);
+	if (!valid() || (geo && geo->memoryOnly)) {
 		return QByteArray();
 	} else if (v::is<StorageFileLocation>(data)) {
 		return v::get<StorageFileLocation>(data).serialize();
@@ -834,7 +861,8 @@ QByteArray DownloadLocation::serialize() const {
 }
 
 int DownloadLocation::serializeSize() const {
-	if (!valid()) {
+	const auto geo = std::get_if<GeoPointLocation>(&data);
+	if (!valid() || (geo && geo->memoryOnly)) {
 		return 0;
 	} else if (v::is<StorageFileLocation>(data)) {
 		return v::get<StorageFileLocation>(data).serializeSize();

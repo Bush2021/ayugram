@@ -96,6 +96,13 @@ void StripExternalLinks(
 
 } // namespace
 
+not_null<PeerData*> ProfilePeer(not_null<PeerData*> peer) {
+	if (const auto user = peer->secretChatUser()) {
+		return user;
+	}
+	return peer;
+}
+
 rpl::producer<QString> NameValue(not_null<PeerData*> peer) {
 	if (const auto broadcast = peer->monoforumBroadcast()) {
 		return NameValue(broadcast);
@@ -618,6 +625,9 @@ rpl::producer<int> SharedMediaCountValue(
 		PeerId monoforumPeerId,
 		PeerData *migrated,
 		Storage::SharedMediaType type) {
+	if (peer->isSecretChat()) {
+		return rpl::single(0);
+	}
 	auto aroundId = 0;
 	auto limit = 0;
 	auto updated = SharedMediaMergedViewer(

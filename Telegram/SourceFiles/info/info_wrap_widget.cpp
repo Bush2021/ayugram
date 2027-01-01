@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/info_top_bar.h"
+#include "info/info_wide_settings.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_numbers_animation.h"
 #include "main/main_session.h"
@@ -37,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_shortcuts.h"
 #include "settings/settings_search.h"
+#include "settings/settings_sidebar.h"
 #include "ui/boxes/peer_qr_box.h"
 #include "ui/effects/ripple_animation.h" // MaskByDrawer.
 #include "ui/widgets/menu/menu_add_action_callback.h"
@@ -53,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h" // popupMenuExpandedSeparator
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
+#include "styles/style_settings.h"
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -125,11 +128,6 @@ const style::InfoTopBar &TopBarStyle(Wrap wrap) {
 
 } // namespace
 
-struct WrapWidget::StackItem {
-	std::shared_ptr<ContentMemento> section;
-//	std::shared_ptr<ContentMemento> anotherTab;
-};
-
 SelectedItems::SelectedItems(Section::MediaType mediaType)
 : title(SelectedTitleForMedia(mediaType)) {
 }
@@ -138,8 +136,10 @@ WrapWidget::WrapWidget(
 	QWidget *parent,
 	not_null<Window::SessionController*> window,
 	Wrap wrap,
-	not_null<Memento*> memento)
+	not_null<Memento*> memento,
+	WideSettings *sidebarFor)
 : SectionWidget(parent, window, rpl::producer<PeerData*>())
+, _sidebarFor(sidebarFor)
 , _isSeparatedWindow(
 	window->windowId().type == Window::SeparateType::SharedMedia)
 , _wrap(wrap)
@@ -169,6 +169,16 @@ WrapWidget::WrapWidget(
 			}
 		});
 	}, lifetime());
+	if (_sidebarFor) {
+		_sidebarSearch = Ui::CreateChild<::Settings::SidebarSearch>(
+			this,
+			[=] { _controller->showSettings(::Settings::Search::Id()); },
+			[=] { _controller->showBackFromStack(); });
+		_topBarMenuToggle.reset(_sidebarSearch->menu());
+		_topBarMenuToggle->setAccessibleName(
+			tr::lng_sr_profile_menu(tr::now));
+		_topBarMenuToggle->addClickHandler([=] { showTopBarMenu(); });
+	}
 	restoreHistoryStack(memento->takeStack());
 	subscribeToThreadDestroyed();
 }
@@ -274,7 +284,7 @@ void WrapWidget::removeThreadFromStack(not_null<Data::Thread*> thread) {
 }
 
 void WrapWidget::setupShortcuts() {
-	if (_shortcutsSetup) {
+	if (_sidebarFor || _shortcutsSetup) {
 		return;
 	}
 	_shortcutsSetup = true;
@@ -304,6 +314,9 @@ void WrapWidget::setupShortcuts() {
 		request->check(Command::Search) && request->handle([=] {
 			if (requireTopBarSearch()) {
 				_topBar->showSearch();
+			} else if (_settingsSidebar && isSettings()) {
+				_settingsSidebar->controller()->showSettings(
+					::Settings::Search::Id());
 			} else if (isSearchSettings()) {
 				_content->setInnerFocus();
 			} else if (isSettings()) {
@@ -468,7 +481,8 @@ void WrapWidget::refreshContent(not_null<ContentWidget*> expected) {
 }
 
 void WrapWidget::setupTop() {
-	if (HasCustomTopBar(_controller.get())
+	if (_sidebarSearch
+		|| HasCustomTopBar(_controller.get())
 		|| wrap() == Wrap::Search
 		|| wrap() == Wrap::StoryAlbumEdit) {
 		_topBar.destroy();
@@ -514,7 +528,7 @@ void WrapWidget::createTopBar() {
 			_controller->parentController()->openPeerStories(peer->id);
 		}
 	}, _topBar->lifetime());
-	if (wrapValue == Wrap::Layer) {
+	if (wrapValue == Wrap::Layer && !_sidebarFor) {
 		auto close = _topBar->addButton(
 			base::make_unique_q<Ui::IconButton>(
 				_topBar,
@@ -797,9 +811,23 @@ void WrapWidget::showTopBarMenu() {
 	}
 	_topBarMenu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
 	_topBarMenuToggle->setForceRippled(true);
-	_topBarMenu->popup(Ui::PopupMenu::ConstrainToParentScreen(
+	auto position = st::infoLayerTopBarMenuPosition;
+	if (_sidebarSearch) {
+		const auto &st = st::settingsSidebarMenu;
+		const auto size = st.rippleAreaSize;
+		position = st.rippleAreaPosition + QPoint(size, size);
+	}
+	const auto anchor = Ui::PopupMenu::ConstrainToParentScreen(
 		_topBarMenu,
-		_topBarMenuToggle->mapToGlobal(st::infoLayerTopBarMenuPosition)));
+		_topBarMenuToggle->mapToGlobal(position));
+	if (_sidebarSearch && _topBarMenu->prepareGeometryFor(anchor)) {
+		const auto padding = _topBarMenu->preparedPadding();
+		const auto offset = QPoint(padding.right(), padding.top());
+		_topBarMenu->move(_topBarMenu->pos() + offset);
+		_topBarMenu->popupPrepared();
+	} else {
+		_topBarMenu->popup(anchor);
+	}
 }
 
 bool WrapWidget::requireTopBarSearch() const {
@@ -870,13 +898,19 @@ void WrapWidget::showContent(object_ptr<ContentWidget> content) {
 	_content->applyMaxVisibleHeight(_maxVisibleHeight);
 	_content->show();
 	finishShowContent();
+
+	_content->scrollBottomSkipValue(
+	) | rpl::on_next([=] { updateContentGeometry(); }, _content->lifetime());
 }
 
 void WrapWidget::finishShowContent() {
 	setupTopBarMenuToggle();
 	updateContentGeometry();
 	_content->setIsStackBottom(!hasStackHistory());
-	if (_topBar) {
+	if (_sidebarSearch) {
+		const auto type = _controller->section().settingsType();
+		_sidebarSearch->setSearching(type == ::Settings::Search::Id());
+	} else if (_topBar) {
 		_topBar->setTitle({
 			.title = _content->title(),
 			.subtitle = _content->subtitle(),
@@ -901,11 +935,9 @@ void WrapWidget::finishShowContent() {
 	_bottomShadow->finishAnimating();
 	_contentChanges.fire({});
 
-	_content->scrollBottomSkipValue(
-	) | rpl::on_next([=] {
-		updateContentGeometry();
-	}, _content->lifetime());
-
+	if (_sidebarFor) {
+		return;
+	}
 	FiltersCacheController::updates() | rpl::on_next([=] {
 		auto contentMemento = _content->createMemento();
 		if (!contentMemento) {
@@ -1054,6 +1086,9 @@ bool WrapWidget::showInternal(
 		if (_mementoTaken || infoMemento->stackSize() > 1) {
 			return false;
 		}
+		if (_sidebarFor) {
+			return _sidebarFor->navigate(infoMemento, params);
+		}
 		auto content = infoMemento->content();
 		auto skipInternal = hasStackHistory()
 			&& (params.way == Window::SectionShow::Way::ClearStack);
@@ -1113,8 +1148,15 @@ rpl::producer<int> WrapWidget::desiredHeightValue() const {
 }
 
 QRect WrapWidget::contentGeometry() const {
-	const auto top = _topBar ? _topBar->height() : 0;
-	return rect().marginsRemoved({ 0, std::min(top, height()), 0, 0});
+	const auto top = _sidebarSearch
+		? st::infoLayerTopBarHeight
+		: _topBar ? _topBar->height() : 0;
+	const auto search = _sidebarSearch
+		&& _controller->section().settingsType() == ::Settings::Search::Id();
+	const auto skip = search ? st::settingsSidebarVertical : 0;
+	const auto bottom = search ? st::settingsSidebarInset : 0;
+	return rect().marginsRemoved(
+		{ 0, std::min(top + skip, height()), 0, bottom });
 }
 
 bool WrapWidget::returnToFirstStackFrame(
@@ -1143,7 +1185,11 @@ void WrapWidget::showNewContent(
 		const Window::SectionShow &params) {
 	const auto saveToStack = (_content != nullptr)
 		&& (params.way == Window::SectionShow::Way::Forward);
+	if (_sidebarSearch && _content) {
+		_sidebarSearch->saveList();
+	}
 	const auto needAnimation = (_content != nullptr)
+		&& !_sidebarSearch
 		&& (params.animated != anim::type::instant);
 	auto animationParams = SectionSlideParams();
 	auto newController = createController(
@@ -1206,7 +1252,9 @@ void WrapWidget::showNewContent(
 	}
 	subscribeToThreadDestroyed();
 
-	if (animationParams) {
+	if (_sidebarSearch && params.animated != anim::type::instant) {
+		showFast();
+	} else if (animationParams) {
 		if (Ui::InFocusChain(this)) {
 			setFocus();
 		}
@@ -1251,6 +1299,12 @@ void WrapWidget::keyPressEvent(QKeyEvent *e) {
 }
 
 bool WrapWidget::closeByBackButton() {
+	if (_settingsSidebar && _settingsSidebar->hasStackHistory()) {
+		return _settingsSidebar->showBackFromStackInternal({});
+	}
+	if (_sidebarFor) {
+		return _sidebarFor->back();
+	}
 	if (!hasStackHistory() && wrap() != Wrap::Layer) {
 		return false;
 	}

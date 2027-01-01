@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_privacy_security.h"
 #include "settings/settings_common.h"
 #include "settings/settings_common_session.h"
+#include "settings/settings_sidebar_button.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
@@ -439,11 +440,25 @@ Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
 	const auto direct = args.onClick ? nullptr : args.targetSection;
 	auto iconForSearch = IconDescriptor{ args.icon.icon };
 	const auto factory = [&](not_null<Ui::VerticalLayout*> container) {
-		auto button = CreateButtonWithIcon(
-			args.container ? args.container : container.get(),
-			rpl::duplicate(args.title),
-			st,
-			std::move(args.icon));
+		const auto parent = args.container ? args.container : container.get();
+		auto button = context->selection
+			? object_ptr<SidebarButton>(
+				parent,
+				rpl::duplicate(args.title),
+				args.icon.icon,
+				args.targetSection
+					? SidebarButton::Role::Section
+					: SidebarButton::Role::Action,
+				args.targetSection
+					? context->selection->value() | rpl::map(
+						rpl::mappers::_1 == args.targetSection
+					) | rpl::distinct_until_changed()
+					: rpl::producer<bool>(rpl::single(false)))
+			: CreateButtonWithIcon(
+				parent,
+				rpl::duplicate(args.title),
+				st,
+				std::move(args.icon));
 		if (button && args.onClick) {
 			button->addClickHandler(std::move(args.onClick));
 		} else if (button && direct) {
@@ -486,6 +501,7 @@ Ui::SettingsButton *SectionBuilder::addSectionButton(SectionArgs &&args) {
 	return addButton({
 		.altIds = std::move(args.altIds),
 		.title = std::move(args.title),
+		.targetSection = target,
 		.icon = std::move(args.icon),
 		.onClick = [=] { showOther(target); },
 		.keywords = std::move(args.keywords),
@@ -497,7 +513,11 @@ void SectionBuilder::addDivider() {
 		if (ctx.highlights) {
 			ctx.highlights->subsectionTitle.clear();
 		}
-		Ui::AddDivider(ctx.container);
+		if (ctx.selection) {
+			Ui::AddSkip(ctx.container);
+		} else {
+			Ui::AddDivider(ctx.container);
+		}
 	}, [](const SearchContext &) {
 	});
 }
@@ -528,6 +548,7 @@ Ui::SettingsButton *SectionBuilder::addPremiumButton(PremiumButtonArgs &&args) {
 		.id = std::move(args.id),
 		.altIds = std::move(args.altIds),
 		.title = std::move(args.title),
+		.targetSection = std::move(args.targetSection),
 		.label = std::move(args.label),
 		.onClick = std::move(args.onClick),
 		.keywords = std::move(args.keywords),

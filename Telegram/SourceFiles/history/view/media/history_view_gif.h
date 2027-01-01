@@ -165,6 +165,7 @@ private:
 	bool dataFinished() const override;
 	bool dataLoaded() const override;
 
+	void ensureMediaForPaint() const;
 	void ensureDataMediaCreated() const;
 	void dataMediaCreated() const;
 
@@ -310,6 +311,7 @@ private:
 	bool _inlineOverCap : 1 = false;
 	const bool _sensitiveSpoiler : 1 = false;
 	const bool _ttlCover : 1 = false;
+	const bool _secretCover : 1 = false;
 	const bool _hasVideoCover : 1 = false;
 
 };

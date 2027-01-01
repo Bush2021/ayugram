@@ -894,7 +894,8 @@ ChooseRecipientBoxController::ChooseRecipientBoxController(
 , _session(args.session)
 , _callback(std::move(args.callback))
 , _filter(std::move(args.filter))
-, _moneyRestrictionError(std::move(args.moneyRestrictionError)) {
+, _moneyRestrictionError(std::move(args.moneyRestrictionError))
+, _secretChatFilter(std::move(args.secretChatFilter)) {
 }
 
 Main::Session &ChooseRecipientBoxController::session() const {
@@ -1041,21 +1042,29 @@ QString ChooseRecipientBoxController::savedMessagesChatStatus() const {
 auto ChooseRecipientBoxController::createRow(
 		not_null<History*> history) -> std::unique_ptr<Row> {
 	const auto peer = history->peer;
-	const auto skip = _filter
-		? !_filter(history)
-		: ((peer->isBroadcast() && !Data::CanSendAnything(peer))
-			|| peer->isRepliesChat()
-			|| peer->isVerifyCodes()
-			|| (peer->isUser() && (_moneyRestrictionError
-				? !peer->asUser()->canSendIgnoreMoneyRestrictions()
-				: !Data::CanSendAnything(peer))));
+	const auto cannotSendToUser = [&] {
+		return _moneyRestrictionError
+			? !peer->asUser()->canSendIgnoreMoneyRestrictions()
+			: !Data::CanSendAnything(peer);
+	};
+	const auto skip = (peer->isSecretChat()
+			&& (!_secretChatFilter || !_secretChatFilter(peer)))
+		|| (_filter
+			? !_filter(history)
+			: ((peer->isBroadcast()
+				&& !Data::CanSendAnything(peer))
+				|| peer->isRepliesChat()
+				|| peer->isVerifyCodes()
+				|| (peer->isUser() && cannotSendToUser())));
 	if (skip) {
 		return nullptr;
 	}
 	auto result = std::make_unique<Row>(
 		history,
 		_moneyRestrictionError ? &computeListSt().item : nullptr);
-	if (const auto info = JoinedCommunityChats(peer)) {
+	if (peer->isSecretChat()) {
+		result->setCustomStatus(tr::lng_secret_forward_chat(tr::now));
+	} else if (const auto info = JoinedCommunityChats(peer)) {
 		result->setCustomStatus(tr::lng_community_chats(
 			tr::now,
 			lt_count,

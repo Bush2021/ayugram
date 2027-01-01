@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "storage/file_download.h" // Storage::kMaxFileInMemory.
 
 #include "styles/style_widgets.h"
@@ -322,6 +323,7 @@ void Document::waitingChange(bool waiting) {
 void Document::validateGoodThumbnail() {
 	if (_info.video.cover.isNull()
 		|| !_document
+		|| !SecretChats::ThumbnailAllowed(_document)
 		|| _document->goodThumbnailChecked()) {
 		return;
 	}
@@ -329,11 +331,8 @@ void Document::validateGoodThumbnail() {
 	const auto document = _document;
 	const auto information = _info.video;
 	const auto key = document->goodThumbnailCacheKey();
-	const auto guard = base::make_weak(&document->session());
-	document->owner().cache().get(key, [=](QByteArray value) {
-		if (!value.isEmpty()) {
-			return;
-		}
+	const auto guard = base::make_weak(document);
+	const auto generate = [=] {
 		const auto image = [&] {
 			auto result = information.cover;
 			if (information.rotation != 0) {
@@ -362,24 +361,48 @@ void Document::validateGoodThumbnail() {
 			LOG(("App Error: Bad thumbnail data for saving to cache."));
 			bytes = "(failed)"_q;
 		}
-		crl::on_main(guard, [=] {
+		crl::on_main(
+			guard,
+			[=] {
+			if (!SecretChats::ThumbnailAllowed(document)) {
+				return;
+			}
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(image);
 			}
 			if (bytes != "(failed)"_q) {
 				document->setGoodThumbnailChecked(true);
 			}
-			if (document->forbidsFileSave()
-				&& !AyuSettings::getInstance().saveDeletedMessages()) {
+			if (document->isSecretFile()
+				|| (document->forbidsFileSave()
+					&& !AyuSettings::getInstance().saveDeletedMessages())) {
 				return;
 			}
-			document->owner().cache().putIfEmpty(
-				document->goodThumbnailCacheKey(),
-				Storage::Cache::Database::TaggedValue(
-					base::duplicate(bytes),
-					Data::kImageCacheTag));
+			if (const auto cache = document->owner().cacheFor(
+				document)) {
+				cache->putIfEmpty(
+					document->goodThumbnailCacheKey(),
+					Storage::Cache::Database::TaggedValue(
+						base::duplicate(bytes),
+						Data::kImageCacheTag));
+			}
 		});
-	});
+	};
+	const auto got = [generate, secret = document->isSecretFile()](
+			QByteArray value) {
+		if (value.isEmpty()) {
+			if (secret) {
+				crl::async(generate);
+			} else {
+				generate();
+			}
+		}
+	};
+	if (const auto cache = document->owner().cacheFor(document, false)) {
+		cache->get(key, got);
+	} else {
+		got(QByteArray());
+	}
 }
 
 void Document::waitingCallback() {

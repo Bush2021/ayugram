@@ -93,6 +93,8 @@ struct StickersListDescriptor {
 	uint64 excludeSetId = 0;
 };
 
+struct GridRow;
+
 class StickersListWidget final : public TabbedSelector::Inner {
 public:
 	using Mode = StickersListMode;
@@ -120,6 +122,11 @@ public:
 	void refreshRecent() override;
 	void preloadImages() override;
 	void clearSelection() override;
+	Ui::TabbedSearch *searchField() override {
+		return _search.get();
+	}
+	QRect moveKeyboardSelection(int key) override;
+	void activateKeyboardSelection() override;
 	object_ptr<TabbedSelector::InnerFooter> createFooter() override;
 
 	void showStickerSet(uint64 setId);
@@ -316,6 +323,15 @@ private:
 	void openSettings();
 	void refreshSettingsVisibility();
 
+	struct KeyboardSticker {
+		uint64 setId = 0;
+		DocumentData *document = nullptr;
+	};
+
+	[[nodiscard]] KeyboardSticker stickerKey() const;
+	void restoreKeyboardSticker(KeyboardSticker sticker);
+	[[nodiscard]] std::vector<GridRow> keyboardRows() const;
+	void chooseSticker(OverSticker sticker);
 	void updateSelected();
 	void setSelected(OverState newSelected);
 	void setPressed(OverState newPressed);

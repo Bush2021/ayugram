@@ -8,14 +8,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_messages_search.h"
 
 #include "apiwrap.h"
+#include "base/random.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
 #include "data/data_message_reaction_id.h"
 #include "data/data_peer.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_view_request.h"
+#include "storage/storage_account.h"
 
 namespace Api {
 namespace {
@@ -91,6 +98,17 @@ MessagesSearch::MessagesSearch(not_null<History*> history)
 }
 
 MessagesSearch::~MessagesSearch() {
+	if (_history->peer->isSecretChat()) {
+		_history->session().local().releaseSecretChatSearch(
+			_localSearchOwner);
+		if (const auto secret = _history->peer->asSecretChat()) {
+			if (const auto chat
+				= _history->session().secretChats().chatByRawId(
+					secret->rawId())) {
+				chat->wipeSearchCache(_localSearchOwner);
+			}
+		}
+	}
 	_history->owner().histories().cancelRequest(
 		base::take(_searchInHistoryRequest));
 }
@@ -101,19 +119,32 @@ void MessagesSearch::searchMessages(Request request) {
 	if (base::take(_cacheOutdated)) {
 		_cacheOfStartByToken.clear();
 	}
+	_localSearch = nullptr;
+	if (_localView) {
+		_localView->cancel();
+	}
 	_request = std::move(request);
 	_offsetId = {};
+	_localSearchFinished = false;
 	searchRequest();
 }
 
 void MessagesSearch::searchMore() {
-	if (!_offsetId || _searchInHistoryRequest || _requestId) {
+	if (!_offsetId
+		|| _searchInHistoryRequest
+		|| _requestId
+		|| _localSearchFinished
+		|| _localSearch) {
 		return;
 	}
 	searchRequest();
 }
 
 void MessagesSearch::searchRequest() {
+	if (_history->peer->isSecretChat()) {
+		searchLocal();
+		return;
+	}
 	const auto nextToken = RequestToToken(_request);
 	if (!_offsetId) {
 		const auto it = _cacheOfStartByToken.find(nextToken);
@@ -174,6 +205,76 @@ void MessagesSearch::searchRequest() {
 		_history,
 		Data::Histories::RequestType::History,
 		std::move(callback));
+}
+
+void MessagesSearch::searchLocal() {
+	const auto query = _request.query.trimmed();
+	const auto secret = _history->peer->asSecretChat();
+	auto &chats = _history->session().secretChats();
+	if (!_localSearchOwner) {
+		_localSearchOwner = base::RandomValue<quint64>();
+	}
+	const auto apply = [=](SecretChats::Chat::SearchResult result) {
+		auto found = FoundMessages{ result.total, {}, RequestToToken(
+			_request) };
+		found.localContinuation = bool(_offsetId);
+		found.messages.reserve(result.ids.size());
+		for (const auto msgId : result.ids) {
+			found.messages.push_back({ _history->peer->id, MsgId(msgId) });
+		}
+		if (!found.messages.empty()) {
+			_offsetId = found.messages.back().msg;
+		}
+		_localSearchFinished = found.messages.size() < kSearchPerPage;
+		found.localHasMore = !_localSearchFinished;
+		_localSearch = nullptr;
+		_messagesFounds.fire(std::move(found));
+	};
+	const auto chat = secret ? chats.chatByRawId(secret->rawId()) : nullptr;
+	if (!chat || query.isEmpty()) {
+		if (chat) {
+			chat->wipeSearchCache(_localSearchOwner);
+		}
+		_history->session().local().releaseSecretChatSearch(
+			_localSearchOwner);
+		apply({});
+		return;
+	}
+	auto request = [
+		guard = _localSearch.make_guard(),
+		weak = base::make_weak(chat),
+		visible = chat->viewGuard(),
+		owner = _localSearchOwner,
+		offset = _offsetId,
+		query,
+		apply
+	]() -> SecretChats::Task<> {
+		if (!guard) {
+			co_return;
+		}
+		auto result = SecretChats::Chat::SearchResult();
+		if (weak && visible()) {
+			result = co_await weak->searchLocal(
+				query,
+				offset,
+				kSearchPerPage,
+				owner);
+		}
+		if (guard) {
+			apply(visible()
+				? std::move(result)
+				: SecretChats::Chat::SearchResult());
+		}
+	};
+	const auto bytes = query.size() * sizeof(QChar);
+	if (bytes > Storage::SecretChatQueue::kMaxBytes) {
+		apply({});
+		return;
+	}
+	if (!_localView) {
+		_localView = std::make_unique<SecretChats::ViewRequest>();
+	}
+	_localView->submit(&_history->session(), std::move(request), bytes);
 }
 
 void MessagesSearch::searchReceived(

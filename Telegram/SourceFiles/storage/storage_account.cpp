@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/storage_account.h"
 
+#include "base/bytes.h"
+#include "base/openssl_help.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_location.h"
@@ -28,21 +30,33 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_search.h"
+#include "secret_chats/secret_chats_store.h"
 #include "settings/settings_recent_searches.h"
+#include "settings.h"
 #include "storage/cache/storage_cache_types.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_secret_chat_file.h"
+#include "storage/details/storage_secret_chat_keystore.h"
+#include "storage/details/storage_secret_chat_master.h"
+#include "storage/details/storage_secret_chat_records.h"
 #include "storage/details/storage_settings_scheme.h"
 #include "storage/localstorage.h"
 #include "storage/serialize_common.h"
 #include "storage/serialize_document.h"
 #include "storage/serialize_draft_replies.h"
 #include "storage/serialize_peer.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_clear_legacy.h"
 #include "storage/storage_domain.h"
 #include "storage/storage_encryption.h"
+#include "storage/storage_secret_chat_context.h"
 #include "test/test_session_end.h"
 #include "webview/webview_interface.h"
 #include "window/themes/window_theme.h"
+
+#include <QtCore/QTemporaryDir>
 
 namespace Storage {
 namespace {
@@ -114,6 +128,10 @@ enum { // Local Storage Keys
 	lskWalletEngineKey = 0x1002, // no data, legacy single-file storage
 	lskWalletEngineStorages = 0x21, // data: QString key
 };
+
+[[nodiscard]] QString SecretChatMediaCacheFolder() {
+	return u"scmedia_"_q;
+}
 
 auto EmptyMessageDraftSources()
 -> const base::flat_map<Data::DraftKey, MessageDraftSource> & {
@@ -196,6 +214,7 @@ Account::Account(not_null<Main::Account*> owner, const QString &dataName)
 }
 
 Account::~Account() {
+	_secretContext.reset();
 	Expects(!_writeSearchSuggestionsTimer.isActive());
 
 	if (_localKey) {
@@ -243,12 +262,43 @@ void Account::startAdded(MTP::AuthKeyPtr localKey) {
 	clearLegacyFiles();
 }
 
+void Account::replaceLocalKey(MTP::AuthKeyPtr localKey) {
+	Expects(localKey != nullptr);
+
+	resetSecretChatState(false);
+	_localKey = std::move(localKey);
+	_mapChanged = true;
+	writeMap();
+	writeMtpData();
+	writeMtpConfig();
+}
+
 void Account::clearLegacyFiles() {
+	if (_secretChatsIndexUnreadable) {
+		LOG(("SecretChats Error: skipping account file cleanup, "
+			"secret chat index unreadable."));
+		return;
+	}
 	const auto weak = base::make_weak(_owner);
-	ClearLegacyFiles(_basePath, [weak, this](
-			FnMut<void(base::flat_set<QString>&&)> then) {
+	ClearLegacyFiles(
+		_basePath,
+		[weak, this](FnMut<void(base::flat_set<QString>&&)> then) {
 		crl::on_main(weak, [this, then = std::move(then)]() mutable {
-			then(collectGoodNames());
+			const auto base = _basePath;
+			auto keep = collectGoodNames();
+			crl::async([
+				base,
+				keep = std::move(keep),
+				then = std::move(then)
+			]() mutable {
+				const auto files = QDir(base).entryList(
+					{ u"secret-chats.db*"_q, u"scmedia_*"_q },
+					QDir::AllEntries | QDir::Hidden | QDir::System);
+				for (const auto &name : files) {
+					keep.emplace(name);
+				}
+				then(std::move(keep));
+			});
 		});
 	});
 }
@@ -289,6 +339,21 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"map1",
 		"maps",
 		"configs",
+		"secret-chats.db",
+		"secret-chats.db.lock",
+		"secret-chats.db.lock.rmlock",
+		"secret-chats.db-journal",
+		"secret-chats.db.anchor",
+		"secret-chats.db.anchor-journal",
+		"scmk",
+		"scmkt",
+		"scmkg",
+		"scmkgt",
+		"scmkb",
+		"scmkbt",
+		"scmkc",
+		"scmkct",
+		"keysecret_scmk",
 	};
 	const auto push = [&](FileKey key) {
 		if (!key) {
@@ -316,6 +381,14 @@ base::flat_set<QString> Account::collectGoodNames() const {
 	// AyuGram: ayu/secret chats.
 	for (const auto &[key, value] : _secretHistoriesMap) {
 		push(value);
+	}
+	for (const auto &[key, value] : _secretChatsMap) {
+		if (value.mediaCache) {
+			result.emplace(
+				SecretChatMediaCacheFolder()
+					+ ToFilePart(
+					value.mediaCache));
+		}
 	}
 	for (const auto &value : keys) {
 		push(value);
@@ -383,9 +456,9 @@ Account::ReadMapResult Account::readMapWith(
 	quint64 searchSuggestionsKey = 0;
 	quint64 roundPlaceholderKey = 0;
 	quint64 inlineBotsDownloadsKey = 0;
-	quint64 mediaLastPlaybackPositionsKey = 0;
-	quint64 walletLegacyKey = 0;
-	quint64 walletEngineLegacyKey = 0;
+	auto mediaLastPlaybackPositionsKey = quint64(0);
+	auto walletLegacyKey = quint64(0);
+	auto walletEngineLegacyKey = quint64(0);
 	base::flat_map<QString, FileKey> walletEngineStoragesMap;
 	QByteArray webviewStorageTokenBots, webviewStorageTokenOther;
 
@@ -872,12 +945,25 @@ void Account::writeMap() {
 	_mapChanged = false;
 }
 
-void Account::reset() {
+void Account::reset(FnMut<void()> done) {
 	_readingFeatured = 0;
 	_preloadedStickerSets.clear();
 	_writeSearchSuggestionsTimer.cancel();
 
+	_voiceDrafts = nullptr;
+	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
+
 	auto names = collectGoodNames();
+	const auto secret = [](const auto &name) {
+		return name.startsWith(u"secret-chats.db"_q)
+			|| name.startsWith(u"scmedia_"_q)
+			|| name.startsWith(u"scmk"_q)
+			|| name.startsWith(u"keysecret_scmk"_q);
+	};
+	for (auto i = names.begin(); i != names.end();) {
+		i = secret(*i) ? names.erase(i) : std::next(i);
+	}
+	resetSecretChatState(!std::exchange(_secretLogoutScheduled, false));
 	_draftsMap.clear();
 	_draftCursorsMap.clear();
 	_draftsNotReadMap.clear();
@@ -889,6 +975,9 @@ void Account::reset() {
 	_prefs.clear();
 	_prefsChanged = false;
 	_writePrefsTimer.cancel();
+	_trustedPeers.clear();
+	_trustedPayPerMessage.clear();
+	_trustedPeersRead = false;
 	_recentStickersKeyOld = 0;
 	_installedStickersKey = 0;
 	_featuredStickersKey = 0;
@@ -968,7 +1057,13 @@ void Account::reset() {
 		QDir(temp).removeRecursively();
 	});
 
-	Local::sync();
+	details::SyncAsync([
+		done = std::move(done),
+		release = SecretChatContext::HoldExit()
+	]() mutable {
+		done();
+		release();
+	});
 }
 
 void Account::writeLocations() {
@@ -1440,21 +1535,10 @@ void Account::writeDrafts(not_null<History*> history) {
 		sources,
 		[&](auto&&...) { ++count; });
 	if (!count) {
-		auto i = _draftsMap.find(peerId);
-		if (i != _draftsMap.cend()) {
-			ClearKey(i->second, _basePath);
-			_draftsMap.erase(i);
-			writeMapDelayed();
+		if (clearDraftFile(peerId, DraftPart::Text)) {
+			_draftsNotReadMap.remove(peerId);
 		}
-
-		_draftsNotReadMap.remove(peerId);
 		return;
-	}
-
-	auto i = _draftsMap.find(peerId);
-	if (i == _draftsMap.cend()) {
-		i = _draftsMap.emplace(peerId, GenerateKey(_basePath)).first;
-		writeMapQueued();
 	}
 
 	auto size = int(sizeof(quint64) * 2 + sizeof(quint32));
@@ -1527,10 +1611,12 @@ void Account::writeDrafts(not_null<History*> history) {
 
 	Serialize::writeDraftReplies(data.stream, &history->session(), replies);
 
-	FileWriteDescriptor file(i->second, _basePath);
-	file.writeEncrypted(data, _localKey);
-
-	_draftsNotReadMap.remove(peerId);
+	if (writeDraftFile(peerId, DraftPart::Text, data)) {
+		_draftsNotReadMap.remove(peerId);
+	} else {
+		_draftsNotReadMap.emplace(peerId, true);
+		writeMapDelayed();
+	}
 }
 
 void Account::writeDraftCursors(not_null<History*> history) {
@@ -1551,12 +1637,6 @@ void Account::writeDraftCursors(not_null<History*> history) {
 		clearDraftCursors(peerId);
 		return;
 	}
-	auto i = _draftCursorsMap.find(peerId);
-	if (i == _draftCursorsMap.cend()) {
-		i = _draftCursorsMap.emplace(peerId, GenerateKey(_basePath)).first;
-		writeMapQueued();
-	}
-
 	auto size = int(sizeof(quint64) * 2
 		+ sizeof(quint32)
 		+ (sizeof(qint64) + sizeof(qint32) * 3) * count);
@@ -1586,28 +1666,19 @@ void Account::writeDraftCursors(not_null<History*> history) {
 		sources,
 		writeCallback);
 
-	FileWriteDescriptor file(i->second, _basePath);
-	file.writeEncrypted(data, _localKey);
-}
-
-void Account::clearDraftCursors(PeerId peerId) {
-	const auto i = _draftCursorsMap.find(peerId);
-	if (i != _draftCursorsMap.cend()) {
-		ClearKey(i->second, _basePath);
-		_draftCursorsMap.erase(i);
+	if (!writeDraftFile(peerId, DraftPart::Cursor, data)) {
+		_draftsNotReadMap.emplace(peerId, true);
 		writeMapDelayed();
 	}
 }
 
-void Account::readDraftCursors(PeerId peerId, Data::HistoryDrafts &map) {
-	const auto j = _draftCursorsMap.find(peerId);
-	if (j == _draftCursorsMap.cend()) {
-		return;
-	}
+void Account::clearDraftCursors(PeerId peerId) {
+	(void)clearDraftFile(peerId, DraftPart::Cursor);
+}
 
+void Account::readDraftCursors(PeerId peerId, Data::HistoryDrafts &map) {
 	FileReadDescriptor draft;
-	if (!ReadEncryptedFile(draft, j->second, _basePath, _localKey)) {
-		clearDraftCursors(peerId);
+	if (!readDraftFile(peerId, DraftPart::Cursor, draft)) {
 		return;
 	}
 	quint64 tag = 0;
@@ -1694,20 +1765,17 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 
 	PeerId peerId = history->peer->id;
 	if (!_draftsNotReadMap.remove(peerId)) {
-		clearDraftCursors(peerId);
+		if (!peerIsSecretChat(peerId)) {
+			clearDraftCursors(peerId);
+		}
 		return;
 	}
 
-	const auto j = _draftsMap.find(peerId);
-	if (j == _draftsMap.cend()) {
-		clearDraftCursors(peerId);
-		return;
-	}
 	FileReadDescriptor draft;
-	if (!ReadEncryptedFile(draft, j->second, _basePath, _localKey)) {
-		ClearKey(j->second, _basePath);
-		_draftsMap.erase(j);
-		clearDraftCursors(peerId);
+	if (!readDraftFile(peerId, DraftPart::Text, draft)) {
+		if (!peerIsSecretChat(peerId)) {
+			clearDraftCursors(peerId);
+		}
 		return;
 	}
 
@@ -1725,8 +1793,7 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 	draft.stream >> draftPeerSerialized >> count;
 	const auto draftPeer = DeserializePeerId(draftPeerSerialized);
 	if (!count || count > 1000 || draftPeer != peerId) {
-		ClearKey(j->second, _basePath);
-		_draftsMap.erase(j);
+		(void)clearDraftFile(peerId, DraftPart::Text);
 		clearDraftCursors(peerId);
 		return;
 	}
@@ -1815,8 +1882,7 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 		}
 	}
 	if (draft.stream.status() != QDataStream::Ok) {
-		ClearKey(j->second, _basePath);
-		_draftsMap.erase(j);
+		(void)clearDraftFile(peerId, DraftPart::Text);
 		clearDraftCursors(peerId);
 		return;
 	}
@@ -1900,7 +1966,18 @@ void Account::readDraftsWithCursorsLegacy(
 }
 
 bool Account::hasDraftCursors(PeerId peer) {
-	return _draftCursorsMap.contains(peer);
+	if (!peerIsSecretChat(peer)) {
+		return _draftCursorsMap.contains(peer);
+	}
+	if (const auto i = _draftCursorsMap.find(peer);
+			i != _draftCursorsMap.end() && i->second == FileKey(0)) {
+		return false;
+	}
+	const auto id = peerToSecretChat(peer);
+	const auto i = _secretChatsMap.find(id);
+	return !_secretChatsIndexUnreadable
+		&& i != _secretChatsMap.end()
+		&& !i->second.cursor.isEmpty();
 }
 
 // AyuGram: ayu/secret chats.

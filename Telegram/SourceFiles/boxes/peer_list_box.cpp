@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
+#include "dialogs/ui/dialogs_layout.h"
 #include "history/history.h" // chatListNameSortKey.
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
@@ -72,6 +73,23 @@ PaintRoundImageCallback PaintUserpicCallback(
 	auto userpic = Ui::PeerUserpicView();
 	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		peer->paintUserpicLeft(p, userpic, x, y, outerWidth, size);
+		if (peer->isSecretChat()) {
+			const auto &icon = st::dialogsSecretChatIcon.icon;
+			const auto side = icon.width() + 2 * st::dialogsChatTypeSkip;
+			const auto left = x + size - side;
+			const auto top = y + size - side;
+			p.save();
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::boxBg);
+			p.drawEllipse(style::rtlrect(left, top, side, side, outerWidth));
+			p.restore();
+			icon.paint(
+				p,
+				left + (side - icon.width()) / 2,
+				top + (side - icon.height()) / 2,
+				outerWidth);
+		}
 	};
 }
 
@@ -86,6 +104,7 @@ PaintRoundImageCallback ForceRoundUserpicCallback(not_null<PeerData*> peer) {
 			cache->setDevicePixelRatio(ratio);
 		}
 		auto q = QPainter(cache.get());
+		q.setCompositionMode(QPainter::CompositionMode_Source);
 		peer->paintUserpicLeft(q, userpic, 0, 0, outerWidth, size);
 		q.end();
 
@@ -984,6 +1003,13 @@ int PeerListRow::paintNameIconGetLeadingWidth(
 		|| _isRepliesMessagesChat
 		|| _isVerifyCodesChat) {
 		return 0;
+	}
+	if (peer()->isSecretChat()) {
+		return Dialogs::Ui::PaintChatTypeIcon(
+			p,
+			peer(),
+			QPoint(nameLeft, nameTop),
+			outerWidth);
 	}
 	const auto info = peer()->botVerifyDetails();
 	if (!info) {
@@ -2297,7 +2323,12 @@ void PeerListContent::paintRowContent(
 		selected);
 	auto nameCheckedRatio = row->disabled() ? 0. : row->checkedRatio();
 	p.setPen(anim::pen(st.nameFg, st.nameFgChecked, nameCheckedRatio));
-	name.drawLeftElided(p, namex + leading, namey, namew, width());
+	name.drawLeftElided(
+		p,
+		namex + leading,
+		namey,
+		std::min(namew, name.maxWidth()),
+		width());
 
 	p.setFont(st::contactsStatusFont);
 	if (row->isSearchResult()

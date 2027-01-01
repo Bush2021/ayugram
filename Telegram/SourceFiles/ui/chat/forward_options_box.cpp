@@ -19,14 +19,15 @@ void FillForwardOptions(
 			bool)> createView,
 		ForwardOptions options,
 		Fn<void(ForwardOptions)> optionsChanged,
-		rpl::lifetime &lifetime) {
+		rpl::lifetime &lifetime,
+		bool allowSenderNames) {
 	Expects(optionsChanged != nullptr);
 
-	const auto names = createView(
+	const auto names = allowSenderNames ? createView(
 		(options.sendersCount == 1
 			? tr::lng_forward_show_sender
 			: tr::lng_forward_show_senders)(),
-		!options.dropNames);
+		!options.dropNames).get() : nullptr;
 	const auto captions = options.captionsCount
 		? createView(
 			(options.captionsCount == 1
@@ -36,25 +37,29 @@ void FillForwardOptions(
 		: nullptr;
 
 	const auto notify = [=] {
+		const auto dropCaptions = captions && !captions->checked();
 		optionsChanged({
 			.sendersCount = options.sendersCount,
 			.captionsCount = options.captionsCount,
-			.dropNames = !names->checked(),
-			.dropCaptions = (captions && !captions->checked()),
+			.dropNames = dropCaptions
+				|| (names ? !names->checked() : options.dropNames),
+			.dropCaptions = dropCaptions,
 		});
 	};
-	names->checkedChanges(
-	) | rpl::on_next([=](bool showNames) {
-		if (showNames && captions && !captions->checked()) {
-			captions->setChecked(true, anim::type::normal);
-		} else {
-			notify();
-		}
-	}, lifetime);
+	if (names) {
+		names->checkedChanges(
+		) | rpl::on_next([=](bool showNames) {
+			if (showNames && captions && !captions->checked()) {
+				captions->setChecked(true, anim::type::normal);
+			} else {
+				notify();
+			}
+		}, lifetime);
+	}
 	if (captions) {
 		captions->checkedChanges(
 		) | rpl::on_next([=](bool showCaptions) {
-			if (!showCaptions && names->checked()) {
+			if (!showCaptions && names && names->checked()) {
 				names->setChecked(false, anim::type::normal);
 			} else {
 				notify();

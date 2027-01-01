@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "data/data_audio_msg_id.h"
 #include "data/data_shared_media.h"
 
@@ -63,6 +64,8 @@ struct PlaylistContext {
 void start(not_null<Audio::Instance*> instance);
 void finish(not_null<Audio::Instance*> instance);
 
+[[nodiscard]] Instance *maybeInstance();
+
 void SaveLastPlaybackPosition(
 	not_null<DocumentData*> document,
 	const TrackState &state);
@@ -97,6 +100,9 @@ public:
 	void stop() {
 		stop(getActiveType());
 	}
+	[[nodiscard]] bool usesDocument(
+		not_null<const DocumentData*> document) const;
+	void stopForDocument(not_null<DocumentData*> document);
 	void playPause() {
 		playPause(getActiveType());
 	}
@@ -350,6 +356,7 @@ private:
 
 	std::optional<PlaylistContext> _pendingContext;
 	AudioMsgId _pendingContextFor;
+	base::has_weak_ptr _secretPlayGuard;
 
 	Data _songData;
 	Data _voiceData;

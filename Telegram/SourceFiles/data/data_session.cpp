@@ -58,6 +58,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_messages.h"
 #include "data/data_saved_music.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
+#include "data/data_secret_chat_caches.h"
 #include "data/data_send_action.h"
 #include "data/data_stories.h"
 #include "data/data_streaming.h"
@@ -86,9 +88,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h" // instance()->play()
 #include "mtproto/mtproto_config.h"
 #include "passport/passport_form_controller.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
+#include "storage/file_download.h"
 #include "storage/storage_account.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_encrypted_file.h"
+#include "storage/storage_encryption.h"
 #include "tgw/tgw_storage.h"
 #include "ui/image/image_location_factory.h" // Images::FromPhotoSize
 #include "ui/text/format_values.h" // Ui::FormatPhone
@@ -97,6 +103,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_transfer_messages.h"
 #include "window/notifications_manager.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QMimeData>
 
 namespace Test {
@@ -115,6 +122,10 @@ namespace Test {
 
 namespace Data {
 namespace {
+
+[[nodiscard]] bool UsesNonChannelIndex(PeerId peerId) {
+	return peerIsUser(peerId) || peerIsChat(peerId);
+}
 
 [[nodiscard]] bool AllowsPhotoResize(const QByteArray &type) {
 	static constexpr auto kExcluded = std::array<std::string_view, 10>{
@@ -206,7 +217,7 @@ void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 
 [[nodiscard]] MTPPhotoSize FindDocumentThumbnail(const MTPDdocument &data) {
 	const auto area = [](const MTPPhotoSize &size) {
-		static constexpr auto kInvalid = 0;
+		static constexpr auto kInvalid = int64(0);
 		return size.match([](const MTPDphotoSizeEmpty &) {
 			return kInvalid;
 		}, [](const MTPDphotoStrippedSize &) {
@@ -214,7 +225,7 @@ void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 		}, [](const MTPDphotoPathSize &) {
 			return kInvalid;
 		}, [](const auto &data) {
-			return (data.vw().v * data.vh().v);
+			return (int64(data.vw().v) * data.vh().v);
 		});
 	};
 	const auto thumbs = data.vthumbs();
@@ -232,12 +243,10 @@ void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 		const MTPDdocument &data) {
 	const auto area = [](const MTPVideoSize &size) {
 		return size.match([](const MTPDvideoSize &data) {
-			return (data.vw().v * data.vh().v);
+			return (int64(data.vw().v) * data.vh().v);
 		}, [](const MTPDvideoSizeEmojiMarkup &) {
-			return 0;
-		}, [](const MTPDvideoSizeStickerMarkup &) {
-			return 0;
-		});
+			return int64(0);
+		}, [](const MTPDvideoSizeStickerMarkup &) { return int64(0); });
 	};
 	const auto thumbs = data.vvideo_thumbs();
 	if (!thumbs) {
@@ -376,6 +385,8 @@ Session::Session(not_null<Main::Session*> session)
 , _bigFileCache(Core::App().databases().get(
 	_session->local().cacheBigFilePath(),
 	_session->local().cacheBigFileSettings()))
+, _mediaCache(&cache())
+, _secretChatCaches(std::make_shared<SecretChatCaches>(session))
 , _groupFreeTranscribeLevel(session->appConfig().value(
 ) | rpl::map([limits = Data::LevelLimits(session)] {
 	return limits.groupTranscribeLevelMin();
@@ -684,7 +695,9 @@ void Session::clear() {
 	_polls.clear();
 	_games.clear();
 	_documents.clear();
+	_secretDocuments.clear();
 	_photos.clear();
+	_secretPhotos.clear();
 }
 
 void Session::keepAlive(std::shared_ptr<PhotoMedia> media) {
@@ -711,6 +724,8 @@ not_null<PeerData*> Session::peer(PeerId id) {
 			return std::make_unique<ChatData>(this, id);
 		} else if (peerIsChannel(id)) {
 			return std::make_unique<ChannelData>(this, id);
+		} else if (peerIsSecretChat(id)) {
+			return std::make_unique<SecretChatData>(this, id);
 		}
 		Unexpected("Peer id type.");
 	}();
@@ -727,6 +742,10 @@ not_null<ChatData*> Session::chat(ChatId id) {
 
 not_null<ChannelData*> Session::channel(ChannelId id) {
 	return peer(peerFromChannel(id))->asChannel();
+}
+
+not_null<SecretChatData*> Session::secretChat(SecretChatId id) {
+	return peer(peerFromSecretChat(id))->asSecretChat();
 }
 
 PeerData *Session::peerLoaded(PeerId id) const {
@@ -1849,6 +1868,7 @@ History *Session::historyLoaded(const PeerData *peer) {
 
 void Session::deleteConversationLocally(not_null<PeerData*> peer) {
 	Tgw::DeleteChatStorage(_session, peer->id);
+	_session->local().voiceDrafts().clearPeer(peer->id);
 	const auto markLeft = [&] {
 		if (const auto channel = peer->asMegagroup()) {
 			channel->addFlags(ChannelDataFlag::Left);
@@ -1924,6 +1944,66 @@ Storage::Cache::Database &Session::cache() {
 
 Storage::Cache::Database &Session::cacheBigFile() {
 	return *_bigFileCache;
+}
+
+Storage::MediaCache &Session::mediaCache() {
+	return _mediaCache;
+}
+
+Storage::MediaCache *Session::secretChatCache(
+		SecretChatId id,
+		bool create) {
+	return _secretChatCaches->cache(id, create);
+}
+
+auto Session::secretChatMediaCacheStatsOnMain() const
+-> rpl::producer<Storage::Cache::details::Stats> {
+	return _secretChatCaches->statsOnMain();
+}
+
+Storage::MediaCache *Session::secretChatCacheForFile(
+		uint64 fileId,
+		bool create) {
+	const auto chat = _session->secretChats().fileSecretChat(fileId);
+	return chat ? secretChatCache(*chat, create) : nullptr;
+}
+
+Storage::MediaCache *Session::cacheFor(
+		not_null<const PhotoData*> photo,
+		bool create) {
+	return photo->isSecret()
+		? photo->mediaAccessible() ? secretChatCache(
+			photo->secretChatId(),
+			create)
+			: nullptr
+		: &mediaCache();
+}
+
+Storage::MediaCache *Session::cacheFor(
+		not_null<const DocumentData*> document,
+		bool create) {
+	if (!document->isSecretFile()) {
+		return &mediaCache();
+	}
+	const auto chatId = document->secretChatId();
+	return (chatId && document->mediaAccessible()) ? secretChatCache(
+		chatId,
+		create)
+		: nullptr;
+}
+
+void Session::removeSecretChatMediaCache(
+		SecretChatId id,
+		const QString &path) {
+	_secretChatCaches->remove(id, path);
+}
+
+void Session::clearSecretChatMediaCaches() {
+	_secretChatCaches->clear();
+}
+
+void Session::clearSecretChatMediaCaches(uint8 tag) {
+	_secretChatCaches->clear(tag);
 }
 
 void Session::suggestStartExport(TimeId availableAt) {
@@ -2096,14 +2176,18 @@ void Session::enumerateItemViews(
 }
 
 void Session::photoLoadSettingsChanged() {
-	for (const auto &[id, photo] : _photos) {
-		photo->automaticLoadSettingsChanged();
+	for (const auto map : { &_photos, &_secretPhotos }) {
+		for (const auto &[id, photo] : *map) {
+			photo->automaticLoadSettingsChanged();
+		}
 	}
 }
 
 void Session::documentLoadSettingsChanged() {
-	for (const auto &[id, document] : _documents) {
-		document->automaticLoadSettingsChanged();
+	for (const auto map : { &_documents, &_secretDocuments }) {
+		for (const auto &[id, document] : *map) {
+			document->automaticLoadSettingsChanged();
+		}
 	}
 }
 
@@ -2189,13 +2273,20 @@ void Session::markMediaRead(not_null<const DocumentData*> document) {
 	const auto i = _documentItems.find(document);
 	if (i != end(_documentItems)) {
 		auto items = base::flat_set<not_null<HistoryItem*>>();
+		auto secret = std::vector<not_null<HistoryItem*>>();
 		items.reserve(i->second.size());
 		for (const auto &item : i->second) {
-			if (item->isUnreadMention() || item->isIncomingUnreadMedia()) {
+			if (item->history()->peer->isSecretChat()) {
+				secret.push_back(item);
+			} else if (item->isUnreadMention()
+				|| item->isIncomingUnreadMedia()) {
 				items.emplace(item);
 			}
 		}
 		_session->api().markContentsRead(items);
+		for (const auto &item : secret) {
+			SecretChats::OpenTimedMedia(item);
+		}
 	}
 }
 
@@ -2219,7 +2310,10 @@ rpl::producer<not_null<const ViewElement*>> Session::viewLayoutChanged() const {
 }
 
 void Session::notifyNewItemAdded(not_null<HistoryItem*> item) {
+	const auto dispatching = _itemNotificationDispatching;
+	_itemNotificationDispatching = true;
 	_newItemAdded.fire_copy(item);
+	_itemNotificationDispatching = dispatching;
 }
 
 rpl::producer<not_null<HistoryItem*>> Session::newItemAdded() const {
@@ -2260,7 +2354,7 @@ HistoryItem *Session::changeMessageId(PeerId peerId, MsgId wasId, MsgId nowId) {
 	list->erase(i);
 	const auto &[j, ok] = list->emplace(nowId, item);
 
-	if (!peerIsChannel(peerId)) {
+	if (UsesNonChannelIndex(peerId)) {
 		if (IsServerMsgId(wasId)) {
 			const auto k = _nonChannelMessages.find(wasId);
 			Assert(k != end(_nonChannelMessages));
@@ -2550,6 +2644,10 @@ rpl::producer<not_null<const HistoryItem*>> Session::itemRemoved(
 	) | rpl::filter([=](not_null<const HistoryItem*> item) {
 		return (itemId == item->fullId());
 	});
+}
+
+bool Session::itemNotificationDispatching() const {
+	return _itemNotificationDispatching;
 }
 
 rpl::producer<> Session::sessionDataAboutToBeCleared() const {
@@ -3355,7 +3453,7 @@ void Session::registerMessage(not_null<HistoryItem*> item) {
 	}
 	list->emplace(itemId, item);
 
-	if (!peerIsChannel(peerId) && IsServerMsgId(itemId)) {
+	if (UsesNonChannelIndex(peerId) && IsServerMsgId(itemId)) {
 		_nonChannelMessages.emplace(itemId, item);
 	}
 }
@@ -3423,6 +3521,7 @@ void Session::checkTTLs() {
 		for (const auto &item : expired) {
 			item->destroy();
 		}
+		sendHistoryChangeNotifications();
 	}
 	scheduleNextTTLs();
 }
@@ -3450,8 +3549,14 @@ void Session::scheduleNextMediaDestroys() {
 	const auto now = base::unixtime::now();
 
 	// Set timer not more than for 24 hours.
-	constexpr auto maxTimeout = TimeId(86400);
-	const auto timeout = std::min(std::max(now, nearest) - now, maxTimeout);
+	constexpr auto maxTimeout = crl::time(86400);
+	const auto delay = crl::time(nearest) - crl::time(now);
+	const auto timeout = std::min(
+		std::max(
+		delay,
+		crl::time(
+		0)),
+		maxTimeout);
 	_mediaDestroyCheckTimer.callOnce(timeout * crl::time(1000));
 }
 
@@ -3513,9 +3618,10 @@ void Session::scheduleNextFormattedDateUpdate() {
 	}
 	const auto nearest = _formattedDateUpdates.begin()->first;
 	const auto now = base::unixtime::now();
-	const auto maxTimeout = TimeId(86400);
+	const auto maxTimeout = crl::time(86400);
+	const auto delay = crl::time(nearest) - crl::time(now);
 	const auto timeout = std::min(
-		std::max(now, nearest) - now,
+		std::max(delay, crl::time(0)),
 		maxTimeout);
 	_formattedDateTimer.callOnce(timeout * crl::time(1000));
 }
@@ -3622,7 +3728,10 @@ void Session::removeDependencyMessage(not_null<HistoryItem*> item) {
 void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
+	const auto dispatching = _itemNotificationDispatching;
+	_itemNotificationDispatching = true;
 	_itemRemoved.fire_copy(item);
+	_itemNotificationDispatching = dispatching;
 	session().changes().messageUpdated(
 		item,
 		Data::MessageUpdate::Flag::Destroyed);
@@ -3637,7 +3746,7 @@ void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	}
 	messagesListForInsert(peerId)->erase(itemId);
 
-	if (!peerIsChannel(peerId) && IsServerMsgId(itemId)) {
+	if (UsesNonChannelIndex(peerId) && IsServerMsgId(itemId)) {
 		_nonChannelMessages.erase(itemId);
 	}
 	if (item->hasPossibleRestrictions()) {
@@ -3928,6 +4037,30 @@ not_null<PhotoData*> Session::photo(PhotoId id) {
 	return i->second.get();
 }
 
+not_null<PhotoData*> Session::secretPhoto(PhotoId id) {
+	auto i = _secretPhotos.find(id);
+	if (i == _secretPhotos.end()) {
+		i = _secretPhotos.emplace(
+			id,
+			std::make_unique<PhotoData>(this, id)).first;
+	}
+	return i->second.get();
+}
+
+PhotoData *Session::secretPhotoIfExists(PhotoId id) const {
+	const auto i = _secretPhotos.find(id);
+	return (i != _secretPhotos.cend()) ? i->second.get() : nullptr;
+}
+
+void Session::removeSecretPhoto(PhotoId id) {
+	const auto i = _secretPhotos.find(id);
+	if (i == _secretPhotos.end()) {
+		return;
+	}
+	_photosScheduledForCacheClear.erase(i->second.get());
+	i->second->scrubSecretData();
+}
+
 not_null<PhotoData*> Session::processPhoto(const MTPPhoto &data) {
 	return data.match([&](const MTPDphoto &data) {
 		return processPhoto(data);
@@ -3944,7 +4077,8 @@ not_null<PhotoData*> Session::processPhoto(const MTPDphoto &data) {
 
 not_null<PhotoData*> Session::processPhoto(
 		const MTPPhoto &data,
-		const PreparedPhotoThumbs &thumbs) {
+		const PreparedPhotoThumbs &thumbs,
+		SecretChatId secretChatId) {
 	Expects(!thumbs.empty());
 
 	const auto find = [&](const QByteArray &levels) {
@@ -3962,6 +4096,30 @@ not_null<PhotoData*> Session::processPhoto(
 	};
 	const auto image = [&](const QByteArray &levels) {
 		const auto i = find(levels);
+		if (secretChatId
+			&& i != thumbs.end()
+			&& i->second.image.isNull()
+			&& !i->second.bytes.isEmpty()
+			&& data.type() == mtpc_photo) {
+			for (const auto &size : data.c_photo().vsizes().v) {
+				if (size.type() != mtpc_photoSize) {
+					continue;
+				}
+				const auto &info = size.c_photoSize();
+				if (info.vtype().v != QByteArray(1, i->first)) {
+					continue;
+				}
+				const auto &bytes = i->second.bytes;
+				return ImageWithLocation{
+					.location = ImageLocation(
+						DownloadLocation{ InMemoryLocation{ bytes } },
+						info.vw().v,
+						info.vh().v),
+					.bytes = bytes,
+					.bytesCount = int(bytes.size()),
+				};
+			}
+		}
 		return (i == thumbs.end())
 			? ImageWithLocation()
 			: Images::FromImageInMemory(
@@ -3986,9 +4144,10 @@ not_null<PhotoData*> Session::processPhoto(
 			large,
 			ImageWithLocation{},
 			ImageWithLocation{},
-			crl::time(0));
+			crl::time(0),
+			secretChatId);
 	}, [&](const MTPDphotoEmpty &data) {
-		return photo(data.vid().v);
+		return secretChatId ? secretPhoto(data.vid().v) : photo(data.vid().v);
 	});
 }
 
@@ -4005,8 +4164,12 @@ not_null<PhotoData*> Session::photo(
 		const ImageWithLocation &large,
 		const ImageWithLocation &videoSmall,
 		const ImageWithLocation &videoLarge,
-		crl::time videoStartTime) {
-	const auto result = photo(id);
+		crl::time videoStartTime,
+		SecretChatId secretChatId) {
+	const auto result = secretChatId ? secretPhoto(id) : photo(id);
+	if (secretChatId) {
+		result->setSecretChatId(secretChatId);
+	}
 	photoApplyFields(
 		result,
 		access,
@@ -4089,10 +4252,8 @@ void Session::photoApplyFields(
 	const auto progressive = [&] {
 		const auto area = [&](const MTPPhotoSize &size) {
 			return size.match([](const MTPDphotoSizeProgressive &data) {
-				return data.vw().v * data.vh().v;
-			}, [](const auto &) {
-				return 0;
-			});
+				return int64(data.vw().v) * data.vh().v;
+			}, [](const auto &) { return int64(0); });
 		};
 		const auto found = ranges::max_element(sizes, std::less<>(), area);
 		return (found == sizes.end()
@@ -4134,13 +4295,11 @@ void Session::photoApplyFields(
 		const auto area = [](const MTPVideoSize &size) {
 			return size.match([](const MTPDvideoSize &data) {
 				return (data.vsize().v > 0)
-					? (data.vw().v * data.vh().v)
-					: 0;
+					? (int64(data.vw().v) * data.vh().v)
+					: int64(0);
 			}, [](const MTPDvideoSizeEmojiMarkup &) {
-				return 0;
-			}, [](const MTPDvideoSizeStickerMarkup &) {
-				return 0;
-			});
+				return int64(0);
+			}, [](const MTPDvideoSizeStickerMarkup &) { return int64(0); });
 		};
 		const auto type = [](const MTPVideoSize &size) {
 			return size.match([](const MTPDvideoSize &data) {
@@ -4225,6 +4384,11 @@ void Session::photoApplyFields(
 		videoStartTime);
 }
 
+DocumentData *Session::documentIfExists(DocumentId id) const {
+	const auto i = _documents.find(id);
+	return (i != _documents.cend()) ? i->second.get() : nullptr;
+}
+
 not_null<DocumentData*> Session::document(DocumentId id) {
 	auto i = _documents.find(id);
 	if (i == _documents.cend()) {
@@ -4235,20 +4399,77 @@ not_null<DocumentData*> Session::document(DocumentId id) {
 	return i->second.get();
 }
 
+not_null<DocumentData*> Session::secretDocument(DocumentId id) {
+	auto i = _secretDocuments.find(id);
+	if (i == _secretDocuments.cend()) {
+		i = _secretDocuments.emplace(
+			id,
+			std::make_unique<DocumentData>(this, id)).first;
+	}
+	return i->second.get();
+}
+
+DocumentData *Session::secretDocumentIfExists(DocumentId id) const {
+	const auto i = _secretDocuments.find(id);
+	return (i != _secretDocuments.cend()) ? i->second.get() : nullptr;
+}
+
+void Session::removeSecretDocument(DocumentId id) {
+	const auto i = _secretDocuments.find(id);
+	if (i == _secretDocuments.end()) {
+		return;
+	}
+	i->second->scrubSecretData();
+}
+
+bool Session::secretMediaInUse(uint64 id) const {
+	if (const auto photo = secretPhotoIfExists(id)) {
+		if (_photoItems.contains(photo)
+			|| photo->activeMediaView()
+			|| photo->loading()
+			|| photo->uploading()) {
+			return true;
+		}
+	}
+	if (const auto document = secretDocumentIfExists(id)) {
+		const auto player = ::Media::Player::maybeInstance();
+		if (_documentItems.contains(document)
+			|| document->activeMediaView()
+			|| document->loading()
+			|| document->uploading()
+			|| document->goodThumbnailGenerating()
+			|| _streaming->inUse(document)
+			|| (player && player->usesDocument(document))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 not_null<DocumentData*> Session::processDocument(
 		const MTPDocument &data,
-		const MTPVector<MTPDocument> *qualities) {
+		const MTPVector<MTPDocument> *qualities,
+		SecretChatId secretChatId) {
 	return data.match([&](const MTPDdocument &data) {
-		return processDocument(data, qualities);
+		return processDocument(data, qualities, secretChatId);
 	}, [&](const MTPDdocumentEmpty &data) {
-		return document(data.vid().v);
+		return secretChatId
+			? secretDocument(data.vid().v)
+			: document(data.vid().v);
 	});
 }
 
 not_null<DocumentData*> Session::processDocument(
 		const MTPDdocument &data,
-		const MTPVector<MTPDocument> *qualities) {
-	const auto result = document(data.vid().v);
+		const MTPVector<MTPDocument> *qualities,
+		SecretChatId secretChatId) {
+	const auto result = secretChatId
+		? secretDocument(data.vid().v)
+		: document(data.vid().v);
+	if (secretChatId) {
+		result->setIsSecretFile();
+		result->setSecretChatId(secretChatId);
+	}
 	documentApplyFields(result, data);
 	if (qualities) {
 		result->setVideoQualities(qualities->v);
@@ -4258,7 +4479,8 @@ not_null<DocumentData*> Session::processDocument(
 
 not_null<DocumentData*> Session::processDocument(
 		const MTPdocument &data,
-		const ImageWithLocation &thumbnail) {
+		const ImageWithLocation &thumbnail,
+		SecretChatId secretChatId) {
 	return data.match([&](const MTPDdocument &data) {
 		return document(
 			data.vid().v,
@@ -4272,9 +4494,12 @@ not_null<DocumentData*> Session::processDocument(
 			ImageWithLocation(), // videoThumbnail
 			false, // isPremiumSticker
 			data.vdc_id().v,
-			data.vsize().v);
+			data.vsize().v,
+			secretChatId);
 	}, [&](const MTPDdocumentEmpty &data) {
-		return document(data.vid().v);
+		return secretChatId
+			? secretDocument(data.vid().v)
+			: document(data.vid().v);
 	});
 }
 
@@ -4290,8 +4515,13 @@ not_null<DocumentData*> Session::document(
 		const ImageWithLocation &videoThumbnail,
 		bool isPremiumSticker,
 		int32 dc,
-		int64 size) {
-	const auto result = document(id);
+		int64 size,
+		SecretChatId secretChatId) {
+	const auto result = secretChatId ? secretDocument(id) : document(id);
+	if (secretChatId) {
+		result->setIsSecretFile();
+		result->setSecretChatId(secretChatId);
+	}
 	documentApplyFields(
 		result,
 		access,
@@ -5202,8 +5432,11 @@ void Session::checkPollsClosings() {
 	}
 	if (closest) {
 		constexpr auto kMaxTimeout = 24 * 3600 * crl::time(1000);
-		_pollsClosingTimer.callOnce(
-			std::min((closest - now) * crl::time(1000), kMaxTimeout));
+		const auto delay = crl::time(closest) - crl::time(now);
+		const auto timeout = std::min(
+			std::max(delay, crl::time(0)) * crl::time(1000),
+			kMaxTimeout);
+		_pollsClosingTimer.callOnce(timeout);
 	} else {
 		_pollsClosingTimer.cancel();
 	}
@@ -5292,23 +5525,30 @@ void Session::applyUpdate(const MTPDupdateChatDefaultBannedRights &update) {
 	}
 }
 
-not_null<Data::CloudImage*> Session::location(const LocationPoint &point) {
-	const auto i = _locations.find(point);
-	if (i != _locations.cend()) {
-		return i->second.get();
+std::shared_ptr<CloudImage> Session::location(
+		const LocationPoint &point,
+		PeerId peer) {
+	const auto secret = peerIsSecretChat(peer);
+	if (!secret) {
+		const auto i = _locations.find(point);
+		if (i != _locations.end()) {
+			return i->second;
+		}
 	}
-	const auto location = Data::ComputeLocation(point);
-	const auto prepared = ImageWithLocation{
-		.location = ImageLocation(
-			{ location },
-			location.width,
-			location.height)
-	};
-	return _locations.emplace(
-		point,
-		std::make_unique<Data::CloudImage>(
-			_session,
-			prepared)).first->second.get();
+	auto location = ComputeLocation(point);
+	location.memoryOnly = secret;
+	auto image = std::make_shared<CloudImage>(
+		_session,
+		ImageWithLocation{
+			.location = ImageLocation(
+				{ location },
+				location.width,
+				location.height),
+		});
+	if (!secret) {
+		_locations.emplace(point, image);
+	}
+	return image;
 }
 
 void Session::registerPhotoItem(

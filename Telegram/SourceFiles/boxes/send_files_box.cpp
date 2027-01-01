@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "boxes/premium_limits_box.h"
 #include "boxes/premium_preview_box.h"
+#include "boxes/secret_chat_ttl_box.h"
 #include "boxes/send_credits_box.h"
 #include "boxes/send_files_box_reply_header.h"
 #include "boxes/send_files_box_undo.h"
@@ -62,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
 #include "ui/effects/scroll_content_shadow.h"
+#include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/number_input.h"
 #include "ui/widgets/menu/menu_multiline_action.h"
@@ -238,7 +240,8 @@ void EditFileCaptionBox(
 		st.files.caption,
 		Ui::InputField::Mode::MultiLine,
 		tr::lng_photo_caption());
-	field->setMaxLength(maxCaptionLength);
+	const auto length = int(currentCaption.text.size());
+	field->setMaxLength(std::max(maxCaptionLength, length));
 	field->setSubmitSettings(Core::App().settings().sendSubmitWay());
 	Ui::ResizeFitChild(wrap, field);
 	if (window) {
@@ -1407,7 +1410,8 @@ bool SendFilesBox::hasSendMenu(const MenuDetails &details) const {
 }
 
 bool SendFilesBox::hasSpoilerMenu() const {
-	return !hasPrice()
+	return !_toPeer->isSecretChat()
+		&& !hasPrice()
 		&& _list.hasSpoilerMenu(_sendWay.current().sendImagesAsPhotos());
 }
 
@@ -1418,7 +1422,9 @@ bool SendFilesBox::hasSendLargePhotosOption() const {
 
 bool SendFilesBox::canMoveCaptionInCurrentSendWay() const {
 	const auto way = _sendWay.current();
-	if (!way.sendImagesAsPhotos() || !_list.canAddCaption(true)) {
+	if (_toPeer->isSecretChat()
+		|| !way.sendImagesAsPhotos()
+		|| !_list.canAddCaption(true)) {
 		return false;
 	}
 	const auto count = int(_list.files.size());
@@ -1595,12 +1601,16 @@ QImage SendFilesBox::preparePriceTagBg(QSize size) const {
 
 void SendFilesBox::addMenuButton() {
 	const auto details = _sendMenuDetails();
-	if (!hasSendMenu(details) && !canArchiveAll() && !hasArchives()) {
+	if (!hasSendMenu(details)
+		&& !_toPeer->isSecretChat()
+		&& !canArchiveAll()
+		&& !hasArchives()) {
 		return;
 	}
 
 	const auto top = addTopButton(_st.files.menu);
-	top->setClickedCallback([=] {
+	top->setClickedCallback(
+		[=] {
 		const auto &tabbed = _st.tabbed;
 		_menu = base::make_unique_q<Ui::PopupMenu>(top, tabbed.menu);
 		_menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
@@ -1661,13 +1671,38 @@ void SendFilesBox::addMenuButton() {
 			_sendMenuCallback,
 			&_st.tabbed.icons,
 			position);
-		if (result == SendMenu::FillMenuResult::Failed || _menu->empty()) {
-			_menu = nullptr;
-			return true;
+		if (!_toPeer->isSecretChat()) {
+			if (result == SendMenu::FillMenuResult::Failed
+				|| _menu->empty(
+			)) {
+				_menu = nullptr;
+				return true;
+			}
+		} else {
+			_menu->addAction(
+				(_secretTtl
+					? tr::lng_secret_chat_send_ttl_set(
+						tr::now,
+						lt_duration,
+						Ui::FormatTTLTiny(_secretTtl))
+					: tr::lng_secret_chat_send_ttl(
+						tr::now)),
+				[=] { editSecretTtl(); },
+				&st::menuIconTimer);
 		}
 		_menu->popup(position);
 		return true;
 	});
+}
+
+void SendFilesBox::editSecretTtl() {
+	_show->showBox(
+		Box(
+			SecretChatSendTtlBox,
+			_secretTtl,
+			crl::guard(
+			this,
+			[=](TimeId ttl) { _secretTtl = ttl; })));
 }
 
 void SendFilesBox::initSendWay() {
@@ -2066,7 +2101,8 @@ void SendFilesBox::pushBlock(int from, int till) {
 				},
 					&st::menuIconCaptionShow);
 		}
-		const auto canToggleSpoiler = !hasPrice()
+		const auto canToggleSpoiler = !_toPeer->isSecretChat()
+			&& !hasPrice()
 			&& _sendWay.current().sendImagesAsPhotos()
 			&& (file.type == Ui::PreparedFile::Type::Photo
 				|| file.type == Ui::PreparedFile::Type::Video);
@@ -2470,8 +2506,10 @@ void SendFilesBox::setupCaption() {
 	}
 	_caption->setSubmitSettings(
 		Core::App().settings().sendSubmitWay());
-	_caption->setMaxLength(
-		Data::PremiumLimits(&_show->session()).captionLengthCurrent());
+	const auto limit = Data::PremiumLimits(
+		&_show->session()).captionLengthCurrent();
+	const auto length = int(_prefilledCaptionText.text.size());
+	_caption->setMaxLength(std::max(limit, length));
 
 	_caption->heightChanges(
 	) | rpl::on_next([=] {
@@ -3172,6 +3210,9 @@ void SendFilesBox::send(
 		options.fromStickerSet = !_caption->isHidden()
 			&& ChatHelpers::HasEmojiFromPack(_caption.data());
 		options.invertCaption = _invertCaption;
+		if (_secretTtl > 0) {
+			options.ttlSeconds = _secretTtl;
+		}
 		if (options.price > 0) {
 			for (auto &file : _list.files) {
 				file.spoiler = false;
@@ -3224,6 +3265,7 @@ void SendFilesBox::send(
 				_toPeer->owner().history(_toPeer),
 				bundle->groups.front().list.files.front().caption);
 		}
+		_confirmed = true;
 		_confirmedCallback(std::move(bundle), options, _replyTo);
 	}
 	closeBox();

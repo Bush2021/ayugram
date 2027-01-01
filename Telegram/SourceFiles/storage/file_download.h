@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtNetwork/QNetworkReply>
 
+namespace Core {
+class FileLocation;
+} // namespace Core
+
 namespace Data {
 struct FileOrigin;
 } // namespace Data
@@ -21,6 +25,8 @@ class Session;
 } // namespace Main
 
 namespace Storage {
+class MediaCache;
+class SecretFileDownload;
 namespace Cache {
 struct Key;
 } // namespace Cache
@@ -81,6 +87,10 @@ public:
 		return _finished;
 	}
 	void finishWithBytes(const QByteArray &data);
+	void finishSecretCopy(const Core::FileLocation &source);
+	[[nodiscard]] const Core::FileLocation *secretExport() const {
+		return _secretExport.get();
+	}
 	[[nodiscard]] bool cancelled() const {
 		return _cancelled;
 	}
@@ -104,6 +114,8 @@ public:
 	[[nodiscard]] int64 loadSize() const {
 		return _loadSize;
 	}
+	[[nodiscard]] virtual Storage::MediaCache *cacheDatabase(
+		bool create = true) const;
 
 	bool setFileName(const QString &filename); // set filename for loaders to cache
 	void permitLoadFromCloud();
@@ -187,6 +199,8 @@ protected:
 	int64 _fullSize = 0;
 	int64 _skippedBytes = 0;
 	LocationType _locationType = LocationType();
+	std::shared_ptr<Storage::SecretFileDownload> _secretFile;
+	std::unique_ptr<Core::FileLocation> _secretExport;
 
 	base::binary_guard _localLoading;
 	mutable QByteArray _imageFormat;

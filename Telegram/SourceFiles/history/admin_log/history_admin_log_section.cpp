@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/shortcuts.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
+#include "dialogs/dialogs_key.h"
 #include "history/admin_log/history_admin_log_filter.h"
 #include "history/admin_log/history_admin_log_inner.h"
 #include "info/profile/info_profile_values.h"
@@ -21,18 +22,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/controls/jump_down_button.h"
 #include "ui/controls/swipe_handler.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
+#include "ui/unread_badge.h"
+#include "ui/unread_counter_format.h"
+#include "window/window_adaptive.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
+#include "styles/style_window.h"
 
 namespace AdminLog {
 
@@ -135,10 +140,36 @@ FixedBar::FixedBar(
 	Info::Profile::NameValue(channel) | rpl::on_next([=](QString name) {
 		_backButton->setText(name);
 	}, _backButton->lifetime());
-	_backButton->setWidget(Ui::CreateChild<Ui::UserpicButton>(
+	const auto photo = Ui::CreateChild<Ui::Userpic>(
 		_backButton.get(),
 		channel,
-		st::topBarInfoButton));
+		st::topBarInfoButton);
+	_backButton->setWidget(photo);
+
+	const auto badge = Ui::CreateChild<Ui::UnreadBadge>(_backButton.get());
+	badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+	rpl::combine(
+		controller->adaptive().oneColumnValue(),
+		_backButton->widthValue()
+	) | rpl::on_next([=](bool oneColumn, int width) {
+		badge->setVisible(oneColumn && width >= st::historyTopBarBack.width);
+	}, badge->lifetime());
+
+	const auto history = channel->owner().history(channel);
+	rpl::single(rpl::empty_value()) | rpl::then(
+		channel->owner().unreadBadgeChanges()
+	) | rpl::on_next([=] {
+		const auto &owner = channel->owner();
+		const auto counter = owner.unreadBadgeIgnoreOne(history);
+		const auto muted = owner.unreadBadgeMutedIgnoreOne(history);
+		const auto text = counter
+			? FormatUnreadCounterShort(counter)
+			: QString();
+		badge->setText(text, !muted);
+		badge->move(
+			st::historyTopBarBack.width - badge->width(),
+			st::titleUnreadCounterTop);
+	}, badge->lifetime());
 }
 
 void FixedBar::applyFilter(const FilterValue &value) {

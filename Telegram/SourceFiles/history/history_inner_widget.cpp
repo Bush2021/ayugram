@@ -153,6 +153,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ui/settings/filters/edit_filter.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "data/data_document_media.h"
+#include "data/data_history_messages.h"
 
 
 namespace {
@@ -2964,6 +2965,14 @@ void HistoryInner::contextMenuEvent(QContextMenuEvent *e) {
 		mouseActionUpdate(e->globalPos());
 	}
 	if (_widgetTouch->mouseMenu(e)) {
+		e->accept();
+		return;
+	}
+	if (e->reason() == QContextMenuEvent::Mouse
+		&& _aboutView
+		&& _aboutView->changeHelloSticker(ClickHandler::getActive())) {
+		mouseActionUpdate(e->globalPos());
+		update();
 		e->accept();
 		return;
 	}

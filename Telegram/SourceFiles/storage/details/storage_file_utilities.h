@@ -96,8 +96,10 @@ public:
 	// report true. Idempotent - a repeated call (as from the destructor)
 	// returns the remembered result.
 	bool finish();
+	void finishAsync(FnMut<void(bool)> done);
 
 private:
+	bool finishWith(FnMut<void(bool)> done);
 	void init(const QString &name);
 
 	const QString _basePath;
@@ -111,6 +113,18 @@ private:
 	bool _result = true;
 
 };
+
+enum class FileReadOutcome {
+	Success,
+	OpenFailed,
+	Corrupt,
+	NotFound,
+};
+
+[[nodiscard]] FileReadOutcome ReadFileClassified(
+	FileReadDescriptor &result,
+	const QString &name,
+	const QString &basePath);
 
 bool ReadFile(
 	FileReadDescriptor &result,
@@ -138,6 +152,7 @@ void ScheduleRemoveFiles(std::vector<QString> paths);
 void ScheduleRemoveFolder(const QString &path);
 
 void Sync();
+void SyncAsync(FnMut<void()> done);
 void Finish();
 
 } // namespace details

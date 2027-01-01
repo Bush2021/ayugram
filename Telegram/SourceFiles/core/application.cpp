@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/options.h"
 #include "base/qt_signal_producer.h"
 #include "base/qthelp_regex.h"
+#include "base/qthelp_url.h"
 #include "base/timer.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h"
@@ -59,6 +60,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "inline_bots/bot_attach_web_view.h"
 #include "iv/editor/iv_editor_session.h"
 #include "iv/editor/iv_editor_window.h"
+#include "iv/iv_data.h"
 #include "iv/iv_delegate_impl.h"
 #include "iv/iv_instance.h"
 #include "lang/lang_cloud_manager.h"
@@ -84,11 +86,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_integration.h"
 #include "platform/platform_specific.h"
 #include "speech/speech_catalog.h"
+#include "storage/file_upload_secret.h"
 #include "storage/localstorage.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_databases.h"
 #include "storage/storage_domain.h"
 #include "storage/storage_folder_archive.h"
 #include "test/test_agent.h"
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+#include "test/test_hooks.h"
+#endif
 #include "tgw/tgw_runtime.h"
 #include "tray.h"
 #include "ui/accessible/ui_accessible_factory.h"
@@ -118,7 +125,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QStandardPaths>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
-
 #include <ksandbox.h>
 
 // AyuGram includes
@@ -177,6 +183,9 @@ struct Application::Private {
 	Settings settings;
 	Stickers::EmojiImages emojiImages;
 	std::unique_ptr<ProxyRotationManager> proxyRotation;
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+	std::unique_ptr<TestHooks> testHooks;
+#endif
 };
 
 Application::Application(Cli::Activation &activation)
@@ -265,6 +274,12 @@ Application::Application(Cli::Activation &activation)
 			.cancelText = tr::lng_cancel(tr::now),
 		}), Ui::LayerOption::KeepOther);
 	}, _lifetime);
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+	if (const auto path = qEnvironmentVariable("TDESKTOP_TEST_HOOKS")
+		; !path.isEmpty()) {
+		_private->testHooks = std::make_unique<TestHooks>(path);
+	}
+#endif
 }
 
 void Application::closeAdditionalWindows() {
@@ -280,6 +295,9 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+	_private->testHooks.reset();
+#endif
 	if (_savedWindows) {
 		_savedWindows->writeNow();
 	}
@@ -382,6 +400,7 @@ void Application::run() {
 	Media::Player::start(_audio.get());
 	Media::Encode::ClearStaleTempFiles();
 	Storage::ClearStaleArchiveFiles();
+	crl::async([] { Storage::SecretFileUpload::CleanStale(); });
 	Webview::ClearStaleTemporaryStorage();
 
 	if (MediaControlsManager::Supported()) {
@@ -1265,6 +1284,25 @@ bool Application::preventsQuit(QuitReason reason) {
 		&& Platform::PreventsQuit(reason)) {
 		return true;
 	}
+	for (const auto &window : ranges::views::values(_windows)) {
+		const auto content = window->widget()->sessionContent();
+		if (content
+			&& content->preventsCloseSection(
+				[] { Quit(); },
+				Window::SectionCloseReason::Window)) {
+			return true;
+		}
+	}
+	for (const auto &[index, account] : _domain->accounts()) {
+		const auto session = account->maybeSession();
+		if (session && !session->local().voiceDrafts().flush()) {
+			if (_lastActiveWindow) {
+				_lastActiveWindow->showToast(
+					tr::lng_iv_editor_save_draft_failed(tr::now));
+			}
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -1500,7 +1538,9 @@ bool Application::askToStopRecording(
 		not_null<Window::Controller*> window) {
 	const auto content = window->widget()->sessionContent();
 	if (!content
-		|| !content->preventsLock([=] { lockIfNotRecording(); })) {
+		|| !content->preventsCloseSection(
+			[=] { lockIfNotRecording(); },
+			Window::SectionCloseReason::KeepSection)) {
 		return false;
 	}
 	if (_mediaView && _mediaView->takeFocusFrom(window->widget())) {
@@ -1511,6 +1551,9 @@ bool Application::askToStopRecording(
 }
 
 void Application::unlockPasscode() {
+	if (_domain->resetting()) {
+		return;
+	}
 	clearPasscodeLock();
 	enumerateWindows([&](not_null<Window::Controller*> w) {
 		w->clearPasscodeLock();

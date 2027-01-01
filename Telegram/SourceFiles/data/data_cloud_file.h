@@ -14,9 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class FileLoader;
 
 namespace Storage {
-namespace Cache {
-class Database;
-} // namespace Cache
+class MediaCache;
 } // namespace Storage
 
 namespace Main {
@@ -67,6 +65,7 @@ public:
 	[[nodiscard]] bool failed() const;
 	[[nodiscard]] bool loadedOnce() const;
 	void load(not_null<Main::Session*> session, FileOrigin origin);
+	void cancel();
 	[[nodiscard]] const ImageLocation &location() const;
 	[[nodiscard]] int byteSize() const;
 
@@ -86,7 +85,7 @@ private:
 void UpdateCloudFile(
 	CloudFile &file,
 	const ImageWithLocation &data,
-	Storage::Cache::Database &cache,
+	Storage::MediaCache *cache,
 	uint8 cacheTag,
 	Fn<void(FileOrigin)> restartLoader,
 	Fn<void(QImage, QByteArray)> usePreloaded = nullptr);

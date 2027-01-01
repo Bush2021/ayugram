@@ -49,11 +49,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_post.h"
 #include "menu/menu_check_item.h"
 #include "menu/menu_send.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/boxes/peer_qr_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
@@ -74,6 +76,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_share_box.h"
 
 #include <QtGui/QClipboard>
@@ -670,6 +673,11 @@ void ShareBox::keyPressEvent(QKeyEvent *e) {
 
 SendMenu::Details ShareBox::sendMenuDetails() const {
 	const auto selected = _inner->selected();
+	if (ranges::any_of(selected, [](const auto thread) {
+			return thread->peer()->isSecretChat();
+		})) {
+		return { .type = SendMenu::Type::SilentOnly };
+	}
 	const auto hasPaid = [&] {
 		for (const auto &thread : selected) {
 			if (thread->peer()->starsPerMessageChecked()) {
@@ -699,7 +707,13 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 	}
 	_menu.emplace(parent, st::popupMenuWithIcons);
 
-	if (_descriptor.forwardOptions.show) {
+	const auto selected = _inner->selected();
+	const auto names = ranges::any_of(selected, [](const auto thread) {
+		return !thread->peer()->isSecretChat();
+	});
+	const auto showOptions = _descriptor.forwardOptions.show
+		&& (names || _forwardOptions.captionsCount);
+	if (showOptions) {
 		auto createView = [&](rpl::producer<QString> &&text, bool checked) {
 			auto item = base::make_unique_q<Menu::ItemWithCheck>(
 				_menu->menu(),
@@ -722,9 +736,12 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 			std::move(createView),
 			_forwardOptions,
 			[=](Ui::ForwardOptions value) { _forwardOptions = value; },
-			_menu->lifetime());
+			_menu->lifetime(),
+			names);
 
-		_menu->addSeparator();
+		if (sendMenuDetails().type != SendMenu::Type::Disabled) {
+			_menu->addSeparator();
+		}
 	}
 
 	using namespace SendMenu;
@@ -754,7 +771,7 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 		sendAction);
 	if (result == SendMenu::FillMenuResult::Prepared) {
 		_menu->popupPrepared();
-	} else if (_descriptor.forwardOptions.show
+	} else if (showOptions
 		&& result != SendMenu::FillMenuResult::Failed) {
 		_menu->popup(QCursor::pos());
 	}
@@ -787,6 +804,24 @@ void ShareBox::createButtons() {
 			tr::lng_share_confirm()));
 	} else if (_descriptor.copyCallback) {
 		addButton(_copyLinkText.value(), [=] { copyLink(); });
+
+		const auto &style = _descriptor.st.scheduleBox;
+		const auto top = addTopButton(style
+			? *style->topButtonStyle
+			: st::boxTitleMenu);
+		top->setClickedCallback([=] {
+			const auto &menuStyle = style
+				? *style->popupMenuStyle
+				: st::popupMenuWithIcons;
+			_menu.emplace(top, menuStyle);
+			_menu->addAction(
+				tr::lng_group_invite_context_qr(tr::now),
+				[=] { showLinkQr(); },
+				&st::menuIconQrCode);
+			_menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
+			const auto point = QPoint(top->width(), top->height());
+			_menu->popup(top->mapToGlobal(point));
+		});
 	}
 	if (_topics) {
 		addButton(tr::lng_create_group_back(), [=] { _topics->dismiss(); });
@@ -921,6 +956,31 @@ void ShareBox::submit(Api::SendOptions options) {
 			options,
 			forwardOptions);
 	}
+}
+
+void ShareBox::showLinkQr() {
+	const auto link = _descriptor.qrLink();
+	if (link.isEmpty()) {
+		return;
+	}
+	const auto peer = _descriptor.qrPeer;
+	const auto title = st::peerQrTitle.style.font->elided(
+		peer ? peer->name() : tr::lng_group_invite_share(tr::now),
+		st::peerQrCardWidth);
+	const auto address = st::peerQrAbout.style.font->elided(
+		link.startsWith(u"https://t.me/"_q)
+			? link.mid(u"https://"_q.size())
+			: link,
+		st::peerQrCardWidth,
+		Qt::ElideMiddle);
+	uiShow()->showBox(Box([=](not_null<Ui::GenericBox*> box) {
+		Ui::FillPeerQrBox(
+			box,
+			nullptr,
+			link,
+			rpl::single(address),
+			rpl::single(title));
+	}));
 }
 
 void ShareBox::copyLink() const {
@@ -2164,6 +2224,17 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		if (existingIds.empty() || result.empty()) {
 			return;
 		}
+		const auto hasSecret = ranges::any_of(result, [](const auto thread) {
+			return thread->peer()->isSecretChat();
+		});
+		if (hasSecret
+			&& (items.size() != msgIds.size()
+				|| options.scheduled
+				|| options.sendAs
+				|| options.shortcutId)) {
+			show->showToast(tr::lng_secret_forward_unavailable(tr::now));
+			return;
+		}
 		if (HistoryView::Controls::HasRichPage(items)) {
 			forwardOptions = HistoryView::Controls::NormalizeForwardOptions(
 				&history->session(),
@@ -2206,6 +2277,13 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		const auto donePhraseArgs = CreateForwardedMessagePhraseArgs(
 			result,
 			msgIds);
+		const auto background = hasSecret
+			&& ranges::any_of(items, [](not_null<HistoryItem*> item) {
+				const auto media = item->media();
+				return media
+					&& !media->webpage()
+					&& (media->photo() || media->document());
+			});
 		const auto showRecentForwardsToSelf = result.size() == 1
 			&& result.front()->peer()->isSelf()
 			&& history->session().premium();
@@ -2226,7 +2304,8 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 			}
 			return actions;
 		};
-		if (AyuForward::isFullAyuForwardNeeded(items.front())) {
+		if (!hasSecret
+			&& AyuForward::isFullAyuForwardNeeded(items.front())) {
 			AyuForward::forwardMessages(
 				&history->owner().session(),
 				ayuActions(),
@@ -2234,7 +2313,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 
 			dismiss();
 			return;
-		} else if (AyuForward::isAyuForwardNeeded(items)) {
+		} else if (!hasSecret && AyuForward::isAyuForwardNeeded(items)) {
 			AyuForward::intelligentForward(
 				&history->owner().session(),
 				ayuActions(),
@@ -2245,12 +2324,17 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		}
 		// AyuGram-changed
 
-		state->pending = ranges.size() * result.size();
+		state->pending = 1;
+		for (const auto &thread : result) {
+			state->pending += thread->peer()->isSecretChat() ? 1 : ranges.size();
+		}
 		const auto finish = [=](bool success) {
 			state->failed |= !success;
 			if (!--state->pending && show->valid()) {
-				show->hideLayer();
-				if (!state->failed) {
+				if (!hasSecret) {
+					show->hideLayer();
+				}
+				if (!state->failed && !background) {
 					ShowForwardedMessageToast(
 						show,
 						&history->session(),
@@ -2260,6 +2344,24 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		};
 		for (const auto &thread : result) {
 			const auto peer = thread->peer();
+			if (const auto secret = peer->asSecretChat()) {
+				const auto done = [=](SecretChats::ForwardResult result) {
+					const auto sent = result.complete();
+					if (!sent && !state->failed && show->valid()) {
+						show->showToast(
+							tr::lng_secret_forward_failed(tr::now));
+					}
+					finish(sent);
+				};
+				SecretChats::Forward(
+					secret,
+					{ .ids = existingIds, .options = forwardOptions },
+					comment,
+					done,
+					{},
+					ShouldSendSilent(peer, options));
+				continue;
+			}
 			const auto threadHistory = thread->owningHistory();
 			const auto forum = threadHistory->asForum();
 			const auto needNewTopic = forum
@@ -2407,6 +2509,13 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 					requestFail);
 			}
 		}
+		if (hasSecret && show->valid()) {
+			show->hideLayer();
+			if (background && !state->failed) {
+				show->showToast(tr::lng_secret_forward_started(tr::now));
+			}
+		}
+		finish(true);
 	};
 }
 
@@ -2467,38 +2576,45 @@ void FastShareMessage(
 		= !HistoryView::Controls::HasRichPage(items)
 		|| HistoryView::Controls::CanHideForwardAuthor(session, items);
 
+	const auto qrLink = [=]() -> QString {
+		const auto item = owner->message(msgIds[0]);
+		if (!item) {
+			return {};
+		} else if (item->hasDirectLink()) {
+			return session->api().exportDirectMessageLink(item, false);
+		}
+		const auto bot = item->getMessageBot();
+		const auto game = item->media() ? item->media()->game() : nullptr;
+		return (bot && game)
+			? session->createInternalLinkFull(
+				bot->username() + u"?game="_q + game->shortName)
+			: QString();
+	};
 	auto copyCallback = [=] {
 		const auto item = owner->message(msgIds[0]);
 		if (!item) {
 			return;
-		}
-		if (item->hasDirectLink()) {
+		} else if (item->hasDirectLink()) {
 			using namespace HistoryView;
 			CopyPostLink(show, item->fullId(), Context::History);
-		} else if (const auto bot = item->getMessageBot()) {
-			if (const auto media = item->media()) {
-				if (const auto game = media->game()) {
-					const auto link = session->createInternalLinkFull(
-						bot->username() + u"?game="_q + game->shortName);
-
-					QGuiApplication::clipboard()->setText(link);
-
-					show->showToast({
-						.text = {
-							tr::lng_share_game_link_copied(tr::now),
-						},
-						.iconLottie = u"toast/voip_invite"_q,
-						.iconLottieSize = st::toastLottieIconSize,
-					});
-				}
-			}
+		} else if (const auto link = qrLink(); !link.isEmpty()) {
+			QGuiApplication::clipboard()->setText(link);
+			show->showToast({
+				.text = { tr::lng_share_game_link_copied(tr::now) },
+				.iconLottie = u"toast/voip_invite"_q,
+				.iconLottieSize = st::toastLottieIconSize,
+			});
 		}
 	};
 
 	const auto requiredRight = item->requiredSendRight();
 	const auto requiresInline = item->requiresSendInlineRight();
 	auto filterCallback = [=](not_null<Data::Thread*> thread) {
-		if (const auto user = thread->peer()->asUser()) {
+		if (thread->peer()->isSecretChat()) {
+			const auto current = owner->idsToItems(msgIds);
+			return current.size() == msgIds.size()
+				&& SecretChats::CanForward(thread->peer(), current);
+		} else if (const auto user = thread->peer()->asUser()) {
 			if (user->canSendIgnoreMoneyRestrictions()) {
 				return true;
 			}
@@ -2514,6 +2630,8 @@ void FastShareMessage(
 	auto descriptor = ShareBox::Descriptor{
 		.session = session,
 		.copyCallback = std::move(copyLinkCallback),
+		.qrLink = qrLink,
+		.qrPeer = isGame ? item->getMessageBot() : history->peer.get(),
 		.countMessagesCallback = ShareBox::DefaultForwardCountMessages(
 			history,
 			msgIds),
@@ -2661,6 +2779,7 @@ void FastShareLink(
 		Box<ShareBox>(ShareBox::Descriptor{
 			.session = &show->session(),
 			.copyCallback = std::move(copyCallback),
+			.qrLink = [=] { return url; },
 			.countMessagesCallback = std::move(countMessagesCallback),
 			.submitCallback = std::move(submitCallback),
 			.filterCallback = std::move(filterCallback),

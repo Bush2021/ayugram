@@ -117,9 +117,8 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 	if (!loader) {
 		return nullptr;
 	}
-	auto result = std::make_shared<Reader>(
-		std::move(loader),
-		KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr);
+	const auto cache = KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr;
+	auto result = std::make_shared<Reader>(std::move(loader), cache);
 	if (!PruneDestroyedAndSet(readers, data, result)) {
 		readers.emplace_or_assign(data, result);
 	}
@@ -241,6 +240,19 @@ void Streaming::keepAlive(not_null<DocumentData*> document) {
 
 void Streaming::keepAlive(not_null<PhotoData*> photo) {
 	keepAlive(_photoDocuments, photo);
+}
+
+bool Streaming::inUse(not_null<DocumentData*> document) const {
+	const auto documentIt = _fileDocuments.find(document);
+	if (documentIt != end(_fileDocuments) && documentIt->second.lock()) {
+		return true;
+	}
+	const auto readerIt = _fileReaders.find(document);
+	if (readerIt != end(_fileReaders) && readerIt->second.lock()) {
+		return true;
+	}
+	const auto failedIt = _failedReaders.find(document);
+	return failedIt != end(_failedReaders) && failedIt->second.lock();
 }
 
 void Streaming::forgetFailed(

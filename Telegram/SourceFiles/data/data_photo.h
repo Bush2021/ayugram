@@ -7,9 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "core/file_location.h"
 #include "data/data_cloud_file.h"
 #include "data/data_types.h"
+
+namespace Core::SecretChatsSelftests {
+struct DownloadAccess;
+} // namespace Core::SecretChatsSelftests
 
 namespace Main {
 class Session;
@@ -43,7 +48,7 @@ enum class PhotoSize : uchar {
 
 } // namespace Data
 
-class PhotoData final {
+class PhotoData final : public base::has_weak_ptr {
 public:
 	PhotoData(not_null<Data::Session*> owner, PhotoId id);
 	~PhotoData();
@@ -112,7 +117,9 @@ public:
 	[[nodiscard]] int existingSizeIndex(Data::PhotoSize size) const;
 
 	[[nodiscard]] QByteArray inlineThumbnailBytes() const {
-		return _inlineThumbnailBytes;
+		return mediaAccessible()
+			? _inlineThumbnailBytes
+			: QByteArray();
 	}
 	void clearInlineThumbnailBytes() {
 		_inlineThumbnailBytes = QByteArray();
@@ -155,6 +162,13 @@ public:
 
 	[[nodiscard]] bool hasAttachedStickers() const;
 
+	[[nodiscard]] bool isSecret() const;
+	[[nodiscard]] bool mediaAccessible() const;
+	void setSecretExpiration(TimeId destroyAt);
+	void scrubSecretData();
+	[[nodiscard]] SecretChatId secretChatId() const;
+	void setSecretChatId(SecretChatId chatId);
+
 	// For now they return size of the 'large' image.
 	[[nodiscard]] int width() const;
 	[[nodiscard]] int height() const;
@@ -175,6 +189,8 @@ public:
 	}
 
 private:
+	friend struct Core::SecretChatsSelftests::DownloadAccess;
+
 	[[nodiscard]] Data::CloudFile &videoFile(Data::PhotoSize size);
 	[[nodiscard]] const Data::CloudFile &videoFile(
 		Data::PhotoSize size) const;
@@ -195,6 +211,9 @@ private:
 	uint64 _access = 0;
 	bool _hasStickers = false;
 	bool _extendedMediaPreview = false;
+	SecretChatId _secretChatId;
+	TimeId _secretDestroyAt = 0;
+	bool _secretDataScrubbed = false;
 
 	QByteArray _fileReference;
 	std::unique_ptr<Data::ReplyPreview> _replyPreview;

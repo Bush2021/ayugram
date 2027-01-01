@@ -87,9 +87,11 @@ enum class SuggestionActions : uchar {
 
 struct HistoryMessageVia : RuntimeComponent<HistoryMessageVia, HistoryItem> {
 	void create(not_null<Data::Session*> owner, UserId userId);
+	void create(const QString &botUsername);
 	void resize(int32 availw) const;
 
 	UserData *bot = nullptr;
+	QString username;
 	mutable QString text;
 	mutable int width = 0;
 	mutable int maxWidth = 0;
@@ -994,7 +996,6 @@ struct HistoryDocumentThumbed
 	std::shared_ptr<FileClickHandler> linkcancell;
 	mutable QImage thumbnail;
 	mutable QString link;
-	int thumbw = 0;
 	mutable int linkw = 0;
 	mutable Ui::BubbleRounding rounding;
 	mutable bool blurred : 1 = false;

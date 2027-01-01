@@ -454,6 +454,9 @@ void GroupedMedia::draw(QPainter &p, const PaintContext &context) const {
 
 	for (auto i = 0, count = int(_parts.size()); i != count; ++i) {
 		const auto &part = _parts[i];
+		if (part.geometry.isEmpty()) {
+			continue;
+		}
 		auto partContext = context.withSelection(fullSelection
 			? FullSelection
 			: textSelection

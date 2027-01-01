@@ -14,9 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/sticker_set_box.h"
 #include "boxes/stickers_box.h"
 #include "chat_helpers/emoji_keywords.h"
-#include "chat_helpers/emoji_list_widget_keyboard.h"
 #include "chat_helpers/stickers_list_footer.h"
 #include "chat_helpers/stickers_list_widget.h"
+#include "chat_helpers/tabbed_grid_navigation.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -1133,6 +1133,13 @@ void EmojiListWidget::searchSetsResultsDone(
 }
 
 void EmojiListWidget::showSearchResults() {
+	const auto over = _keyboardSelection
+		? std::get_if<OverEmoji>(&_selected)
+		: nullptr;
+	const auto index = (over && !over->section) ? over->index : -1;
+	const auto keep = (index >= 0 && index < _searchResults.size())
+		? std::make_optional(_searchResults[index].id)
+		: std::nullopt;
 	clearSelection();
 
 	_searchResults.clear();
@@ -1171,6 +1178,12 @@ void EmojiListWidget::showSearchResults() {
 
 	resizeToWidth(width());
 	_recentShownCount = _searchResults.size();
+	if (keep
+		&& index < _searchResults.size()
+		&& _searchResults[index].id == *keep) {
+		moveHighlight(emojiRect(0, index));
+		setSelected(OverEmoji{ 0, index });
+	}
 	update();
 	updateSelected();
 }
@@ -1823,9 +1836,8 @@ bool EmojiListWidget::enumerateSections(Callback callback) const {
 	return true;
 }
 
-auto EmojiListWidget::keyboardRows() const
--> std::vector<EmojiKeyboardRow> {
-	auto rows = std::vector<EmojiKeyboardRow>();
+std::vector<GridRow> EmojiListWidget::keyboardRows() const {
+	auto rows = std::vector<GridRow>();
 	enumerateSections([&](const SectionInfo &info) {
 		for (auto row = 0; row != info.rowsCount; ++row) {
 			const auto start = row * _columnCount;
@@ -2216,6 +2228,10 @@ void EmojiListWidget::paintEvent(QPaintEvent *e) {
 		p.setCompositionMode(QPainter::CompositionMode_SourceOver);
 	} else if (st().bg->c.alpha() > 0) {
 		p.fillRect(clip, st().bg);
+	}
+	if (_keyboardSelection && !_grabbingChosen) {
+		const auto point = keyboardRect().topLeft() + _areaPosition;
+		_keyboardBg.paint(p, myrtlrect(QRect(point, st::emojiPanArea)));
 	}
 	if (!_searchExpandCache.isNull()) {
 		_searchExpandCache = QImage();
@@ -2610,11 +2626,6 @@ void EmojiListWidget::paint(
 					const auto keyboard = _keyboardSelection
 						&& state == _selected
 						&& !_grabbingChosen;
-					if (keyboard) {
-						_keyboardBg.paint(
-							p,
-							myrtlrect(QRect(w, st::emojiPanArea)));
-					}
 					if (info.collapsed
 						&& index + 1 == _columnCount * kCollapsedRows) {
 						drawCollapsedBadge(p, w - _areaPosition, info.count);
@@ -2952,6 +2963,7 @@ FileChosen EmojiListWidget::lookupChosen(
 }
 
 void EmojiListWidget::mousePressEvent(QMouseEvent *e) {
+	checkPointer(e);
 	_lastMousePos = e->globalPos();
 	updateSelected();
 	if (checkPickerHide() || e->button() != Qt::LeftButton) {
@@ -3475,6 +3487,7 @@ void EmojiListWidget::wheelEvent(QWheelEvent *e) {
 }
 
 void EmojiListWidget::mouseMoveEvent(QMouseEvent *e) {
+	checkPointer(e);
 	_lastMousePos = e->globalPos();
 	if (std::get_if<OverSearchShortcut>(&_pressed)
 		&& _searchShortcutsScrollMax > 0) {
@@ -3518,7 +3531,7 @@ void EmojiListWidget::enterFromChildEvent(QEvent *e, QWidget *child) {
 }
 
 void EmojiListWidget::clearSelection() {
-	_keyboardSelection = false;
+	clearHighlight();
 	setPressed(v::null);
 	setSelected(v::null);
 	_lastMousePos = mapToGlobal(QPoint(-10, -10));

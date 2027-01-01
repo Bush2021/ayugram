@@ -477,11 +477,31 @@ public:
 		not_null<HistoryItem*> parent,
 		const LocationPoint &point,
 		const QString &title,
-		const QString &description);
+		const QString &description,
+		const QString &provider,
+		const QString &venueId);
 
 	std::unique_ptr<Media> clone(not_null<HistoryItem*> parent) override;
 
 	CloudImage *location() const override;
+	[[nodiscard]] const LocationPoint &point() const {
+		return _point;
+	}
+	[[nodiscard]] bool live() const {
+		return _livePeriod != 0;
+	}
+	[[nodiscard]] const QString &title() const {
+		return _title;
+	}
+	[[nodiscard]] const QString &description() const {
+		return _description;
+	}
+	[[nodiscard]] const QString &provider() const {
+		return _provider;
+	}
+	[[nodiscard]] const QString &venueId() const {
+		return _venueId;
+	}
 	ItemPreview toPreview(ToPreviewOptions options) const override;
 	TextWithEntities notificationText() const override;
 	QString pinnedTextSubstring() const override;
@@ -500,17 +520,21 @@ public:
 		const LocationPoint &point,
 		TimeId livePeriod,
 		const QString &title,
-		const QString &description);
+		const QString &description,
+		const QString &provider,
+		const QString &venueId);
 
 private:
 
 	[[nodiscard]] QString typeString() const;
 
 	LocationPoint _point;
-	not_null<CloudImage*> _location;
+	std::shared_ptr<CloudImage> _location;
 	TimeId _livePeriod = 0;
 	QString _title;
 	QString _description;
+	QString _provider;
+	QString _venueId;
 
 };
 
