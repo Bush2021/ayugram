@@ -448,7 +448,7 @@ void Controller::setupIntro(
 		Main::Account *accountBeforeIntro,
 		QPixmap oldContentCache) {
 	const auto point = account().loggingOut()
-		? Intro::EnterPoint::Start
+		? Intro::EnterPoint::Phone // No server requests, unlike the QR code.
 		: Intro::EnterPoint::Qr;
 	_widget.setupIntro(point, accountBeforeIntro, std::move(oldContentCache));
 }
