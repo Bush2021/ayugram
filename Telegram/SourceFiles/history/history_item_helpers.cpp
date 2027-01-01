@@ -821,6 +821,9 @@ QString NewMessagePostAuthor(const Api::SendAction &action) {
 bool ShouldSendSilent(
 		not_null<PeerData*> peer,
 		const Api::SendOptions &options) {
+	if (options.silentResolved) {
+		return options.sendSilent();
+	}
 	const auto &ghost = AyuSettings::ghost(&peer->session());
 	if (ghost.shouldSendWithoutSound()) {
 		return !options.sendSilent();

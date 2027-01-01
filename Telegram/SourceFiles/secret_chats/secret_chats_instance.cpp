@@ -666,6 +666,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 	file->temporaryPath = std::move(send.temporary);
 	file->messageCreated = std::move(send.created);
 	file->to.options.silent = send.silent;
+	file->to.options.silentResolved = true;
 	file->to.replyTo.messageId = FullMsgId(send.peer->id, send.replyTo);
 	postFile(send.peer, std::move(file), send.forward);
 	return true;

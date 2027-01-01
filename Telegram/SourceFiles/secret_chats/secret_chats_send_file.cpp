@@ -205,6 +205,7 @@ void Instance::postFile(
 		return;
 	}
 	file->to.options.silent = ShouldSendSilent(peer, file->to.options);
+	file->to.options.silentResolved = true;
 	if (file->type == SendMediaType::Photo) {
 		const auto full = file->photoThumbs.find('y');
 		if (full != end(file->photoThumbs)

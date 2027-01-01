@@ -50,6 +50,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_upload.h"
 #include "storage/storage_account.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
 
 namespace SecretChats {
 
@@ -2207,7 +2210,8 @@ Task<bool> Chat::openTimedMedia(MsgId msgId) {
 		co_return co_await writeHead(head);
 	};
 	auto saved = false;
-	if (_state.state == State::Ready) {
+	if (_state.state == State::Ready
+		&& AyuSettings::ghost(&session()).sendReadMessages()) {
 		saved = co_await sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionReadMessages(
 			MTP_vector<MTPlong>(
@@ -2416,9 +2420,15 @@ Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
 		}
 		history->updateChatListEntry();
 	}
-	if (maxDate > _readTillDate) {
-		_readTillDate = maxDate;
-		sendReadReceipt(maxDate);
+	if (AyuSettings::ghost(&session()).sendReadMessages()) {
+		reportReadTill(maxDate);
+	}
+}
+
+void Chat::reportReadTill(TimeId date) {
+	if (_state.state == State::Ready && date > _readTillDate) {
+		_readTillDate = date;
+		sendReadReceipt(date);
 	}
 }
 
