@@ -17,7 +17,8 @@ namespace Ayu::Translator {
 namespace {
 
 // A model that thinks first needs much longer than a translation service.
-constexpr auto kRequestTimeout = 60 * 1000;
+// The int overload would pull QDnsLookup into the Windows link.
+constexpr auto kRequestTimeout = std::chrono::seconds(60);
 
 [[nodiscard]] const OpenAiConfig &SavedConfig() {
 	return AyuSettings::getInstance().openAiTranslationSettings().config();
